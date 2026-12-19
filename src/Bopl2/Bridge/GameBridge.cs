@@ -202,6 +202,12 @@ namespace Bopl2.Bridge
                         v.Grounded = true;
                         v.GroundHandle = g.HierarchyNumber;
                         v.GroundNormal = g.currentNormal(s.body).ToFV2().NormalizedOr(FV2.Up);
+                        v.GroundParam = g.LocalPlayerPosFromPos(s.body.position, Fix.Zero).ToF();
+                        // groundedSpeed is signed along forwardsDirection(); express it along increasing arc length.
+                        var fwd = g.forwardsDirection(s.body).ToFV2();
+                        var tangent = SurfaceTangent(g, v.GroundParam);
+                        F speed = s.playerPhysics.groundedSpeed.ToF();
+                        v.GroundSpeed = FV2.Dot(fwd, tangent) >= F.Zero ? speed : -speed;
                     }
                 }
                 var pc = s.GetActivePlayerCollision();
@@ -209,6 +215,44 @@ namespace Bopl2.Bridge
                 return true;
             }
             catch { return false; }
+        }
+
+        /// <summary>Unit tangent of a platform outline at an arc length, pointing towards increasing arc length.</summary>
+        public static FV2 SurfaceTangent(StickyRoundedRectangle g, F param)
+        {
+            F eps = F.Milli(50);
+            var a = g.PositionFromLocalPlayerPos((param - eps).ToFix(), Fix.Zero).ToFV2();
+            var b = g.PositionFromLocalPlayerPos((param + eps).ToFix(), Fix.Zero).ToFV2();
+            return (b - a).NormalizedOr(FV2.Right);
+        }
+
+        // ------------------------------------------------------------------ platforms
+
+        private static readonly Dictionary<int, StickyRoundedRectangle> platformCache = new Dictionary<int, StickyRoundedRectangle>();
+        private static long platformCacheTick = -1;
+
+        /// <summary>A live platform by its hierarchy number (cached per tick; lookups only, never iterated).</summary>
+        public static StickyRoundedRectangle PlatformByHandle(int handle)
+        {
+            if (platformCache.TryGetValue(handle, out var cached) && cached != null && !cached.IsDestroyed) return cached;
+            long t = Tick();
+            if (t == platformCacheTick) return null; // already rescanned this tick
+            platformCacheTick = t;
+            platformCache.Clear();
+            try
+            {
+                var ups = Updater.updatables;
+                for (int i = 0; ups != null && i < ups.Count; i++)
+                    if (ups[i] is StickyRoundedRectangle srr && !srr.IsDestroyed) platformCache[srr.HierarchyNumber] = srr;
+            }
+            catch { }
+            return platformCache.TryGetValue(handle, out cached) ? cached : null;
+        }
+
+        public static void ClearCaches()
+        {
+            platformCache.Clear();
+            platformCacheTick = -1;
         }
 
         /// <summary>Fills a simulation snapshot of a free physics object.</summary>
@@ -251,6 +295,21 @@ namespace Bopl2.Bridge
             {
                 var timers = s.abilityCooldownTimers;
                 if (timers != null && slot >= 0 && slot < timers.Length) timers[slot] = Fix.Zero;
+            }
+            catch { }
+        }
+
+        /// <summary>Sets the time left on a slot's cooldown (timer = cooldown - remaining, clamped).</summary>
+        public static void SetCooldownRemaining(SlimeController s, int slot, F remaining)
+        {
+            try
+            {
+                var timers = s.abilityCooldownTimers;
+                if (timers == null || slot < 0 || slot >= timers.Length || s.abilities == null || slot >= s.abilities.Count) return;
+                var ab = s.abilities[slot];
+                if (ab == null) return;
+                F cd = ab.GetCooldown().ToF();
+                timers[slot] = F.Clamp(cd - remaining, F.Zero, cd).ToFix();
             }
             catch { }
         }

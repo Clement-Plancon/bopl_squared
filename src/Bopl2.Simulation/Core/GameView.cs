@@ -18,6 +18,10 @@ namespace Bopl2.Sim
         public int GroundHandle;
         /// <summary>Unit normal of the ground under the slime (up when airborne).</summary>
         public FV2 GroundNormal;
+        /// <summary>Arc length, along the ground platform's outline, of the point under the slime (when grounded).</summary>
+        public F GroundParam;
+        /// <summary>Ground speed along the outline (signed, same direction as increasing <see cref="GroundParam"/>).</summary>
+        public F GroundSpeed;
         /// <summary>True while the game itself protects this body (spawn protection, ability states, ...).</summary>
         public bool Invulnerable;
     }
@@ -90,10 +94,30 @@ namespace Bopl2.Sim
         /// <summary>Closest platform hit along a ray.</summary>
         bool RaycastPlatform(FV2 origin, FV2 direction, F distance, out RayHit hit);
 
+        // ---- platform surfaces -------------------------------------------------------------------
+        // A platform's outline (rounded rectangle) is parameterised by arc length in [0, perimeter), in the
+        // platform's own frame, so a position expressed as (platform, arc length) follows the platform when it
+        // springs back, rotates or is pushed.
+
+        /// <summary>Outline length of a platform, or false if the platform no longer exists.</summary>
+        bool SurfacePerimeter(int platform, out F perimeter);
+
+        /// <summary>Arc length of the outline point closest to <paramref name="worldPos"/>.</summary>
+        F SurfaceParam(int platform, FV2 worldPos);
+
+        /// <summary>World point at arc length <paramref name="param"/>, lifted <paramref name="lift"/> along the outward normal.</summary>
+        FV2 SurfacePoint(int platform, F param, F lift);
+
+        /// <summary>Outward unit normal of the outline near <paramref name="worldPos"/>.</summary>
+        FV2 SurfaceNormal(int platform, FV2 worldPos);
+
         /// <summary>Spawns the game's own explosion (Grenade's), owned by <paramref name="ownerId"/>.</summary>
         void SpawnExplosion(FV2 position, int ownerId, F scale);
 
         /// <summary>Restarts the full cooldown of an ability slot of a slime body (used by two-press powers).</summary>
         void StartCooldown(int slimeHandle, int slot);
+
+        /// <summary>Sets how many seconds remain before an ability slot is ready again (fizzle refunds).</summary>
+        void SetCooldownRemaining(int slimeHandle, int slot, F remaining);
     }
 }

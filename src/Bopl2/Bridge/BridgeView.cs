@@ -123,12 +123,57 @@ namespace Bopl2.Bridge
             return true;
         }
 
+        public bool SurfacePerimeter(int platform, out F perimeter)
+        {
+            perimeter = F.Zero;
+            var g = GameBridge.PlatformByHandle(platform);
+            if (g == null) return false;
+            try { perimeter = g.Circumference().ToF(); return perimeter > F.Zero; }
+            catch { return false; }
+        }
+
+        public F SurfaceParam(int platform, FV2 worldPos)
+        {
+            var g = GameBridge.PlatformByHandle(platform);
+            if (g == null) return F.Zero;
+            try { return g.LocalPlayerPosFromPos(worldPos.ToVec2(), Fix.Zero).ToF(); }
+            catch { return F.Zero; }
+        }
+
+        public FV2 SurfacePoint(int platform, F param, F lift)
+        {
+            var g = GameBridge.PlatformByHandle(platform);
+            if (g == null) return FV2.Zero;
+            try
+            {
+                var p = g.PositionFromLocalPlayerPos(param.ToFix(), Fix.Zero);
+                if (lift == F.Zero) return p.ToFV2();
+                var n = g.currentNormal(p).ToFV2().NormalizedOr(FV2.Up);
+                return p.ToFV2() + n * lift;
+            }
+            catch { return FV2.Zero; }
+        }
+
+        public FV2 SurfaceNormal(int platform, FV2 worldPos)
+        {
+            var g = GameBridge.PlatformByHandle(platform);
+            if (g == null) return FV2.Up;
+            try { return g.currentNormal(worldPos.ToVec2()).ToFV2().NormalizedOr(FV2.Up); }
+            catch { return FV2.Up; }
+        }
+
         public void SpawnExplosion(FV2 position, int ownerId, F scale) => GameBridge.SpawnExplosion(position, ownerId, scale);
 
         public void StartCooldown(int slimeHandle, int slot)
         {
             var s = Slime(slimeHandle);
             if (s != null) GameBridge.RestartCooldown(s, slot);
+        }
+
+        public void SetCooldownRemaining(int slimeHandle, int slot, F remaining)
+        {
+            var s = Slime(slimeHandle);
+            if (s != null) GameBridge.SetCooldownRemaining(s, slot, remaining);
         }
 
         /// <summary>Forgets every cached game object (level load).</summary>
@@ -138,6 +183,7 @@ namespace Bopl2.Bridge
             slimeHandles.Clear();
             bodies.Clear();
             knownBodies.Clear();
+            GameBridge.ClearCaches();
         }
     }
 }

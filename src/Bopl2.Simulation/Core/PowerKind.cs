@@ -4,5 +4,6 @@ namespace Bopl2.Sim
     public enum PowerKind : byte
     {
         None = 0,
+        Contour = 1,
     }
 }

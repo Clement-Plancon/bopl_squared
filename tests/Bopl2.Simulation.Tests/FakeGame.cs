@@ -112,6 +112,8 @@ namespace Bopl2.Simulation.Tests
                     Handle = s.Handle, PlayerId = s.PlayerId, Team = s.Team, Position = s.Pos, Velocity = s.Vel,
                     Radius = s.Radius, Scale = s.Scale, Grounded = s.Grounded, GroundHandle = s.Ground,
                     GroundNormal = FV2.Up, Invulnerable = s.Invulnerable,
+                    GroundParam = s.Grounded ? SurfaceParam(s.Ground, s.Pos) : F.Zero,
+                    GroundSpeed = s.Grounded ? s.Vel.X : F.Zero,
                 });
             }
         }
@@ -191,6 +193,44 @@ namespace Bopl2.Simulation.Tests
             return found;
         }
 
+        // Fake platforms are thin horizontal slabs; their outline runs along the top from X0 to X1, then back
+        // along the bottom (a 2-sided loop is enough to test wrap-around logic).
+        private Platform Plat(int handle) => Platforms.Find(p => p.Handle == handle);
+
+        public bool SurfacePerimeter(int platform, out F perimeter)
+        {
+            var p = Plat(platform);
+            perimeter = p == null ? F.Zero : (p.X1 - p.X0) * 2;
+            return p != null;
+        }
+
+        public F SurfaceParam(int platform, FV2 worldPos)
+        {
+            var p = Plat(platform);
+            if (p == null) return F.Zero;
+            F x = F.Clamp(worldPos.X, p.X0, p.X1);
+            bool top = worldPos.Y >= p.Y - p.Thickness / 2;
+            return top ? x - p.X0 : (p.X1 - p.X0) + (p.X1 - x);
+        }
+
+        public FV2 SurfacePoint(int platform, F param, F lift)
+        {
+            var p = Plat(platform);
+            if (p == null) return FV2.Zero;
+            F len = p.X1 - p.X0;
+            F s = param % (len * 2);
+            if (s < F.Zero) s += len * 2;
+            if (s <= len) return new FV2(p.X0 + s, p.Y + lift);
+            return new FV2(p.X1 - (s - len), p.Y - p.Thickness - lift);
+        }
+
+        public FV2 SurfaceNormal(int platform, FV2 worldPos)
+        {
+            var p = Plat(platform);
+            if (p == null) return FV2.Up;
+            return worldPos.Y >= p.Y - p.Thickness / 2 ? FV2.Up : FV2.Down;
+        }
+
         public void SpawnExplosion(FV2 position, int ownerId, F scale)
         {
             Explosions.Add(position);
@@ -200,6 +240,13 @@ namespace Bopl2.Simulation.Tests
         public void StartCooldown(int slimeHandle, int slot)
         {
             Cooldowns.Add((slimeHandle, slot));
+        }
+
+        public readonly List<(int slime, int slot, F remaining)> CooldownRefunds = new List<(int, int, F)>();
+
+        public void SetCooldownRemaining(int slimeHandle, int slot, F remaining)
+        {
+            CooldownRefunds.Add((slimeHandle, slot, remaining));
         }
     }
 }
