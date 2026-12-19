@@ -1,0 +1,57 @@
+# Curated facts the metadata scan cannot see. Every line is backed by evidence from the
+# decompiled public plugins (implicit up-casts inserted by the decompiler, ScriptableObject.CreateInstance,
+# AddComponent/GetComponent usage, overrides compiled against the real assembly).
+#
+# Wrong *intermediate* bases are harmless at run time (member references are resolved by walking up the
+# real hierarchy), so a base is only declared when Bopl² needs a member of it.
+
+base MonoUpdatable global::UnityEngine.MonoBehaviour
+base AbilityMonoBehaviour global::MonoUpdatable
+base Ability global::AbilityMonoBehaviour
+base InstantAbility global::AbilityMonoBehaviour
+base SlimeController global::MonoUpdatable
+base PlayerCollision global::MonoUpdatable
+base PlayerBody global::MonoUpdatable
+base PlayerPhysics global::MonoUpdatable
+base BoplBody global::MonoUpdatable
+base StickyRoundedRectangle global::MonoUpdatable
+base DPhysicsRoundedRect global::MonoUpdatable
+base DPhysicsCircle global::MonoUpdatable
+base DPhysicsBox global::MonoUpdatable
+base BlackHole global::MonoUpdatable
+base Boulder global::MonoUpdatable
+base Arrow global::MonoUpdatable
+base Grenade global::MonoUpdatable
+base Mine global::MonoUpdatable
+base Missile global::MonoUpdatable
+base Item global::MonoUpdatable
+base AnimateVelocity global::MonoUpdatable
+base DynamicAbilityPickup global::MonoUpdatable
+base FixTransform global::UnityEngine.MonoBehaviour
+base Explosion global::UnityEngine.MonoBehaviour
+base DetPhysics global::UnityEngine.MonoBehaviour
+base AudioManager global::UnityEngine.MonoBehaviour
+base ShakableCamera global::UnityEngine.MonoBehaviour
+base GameSessionHandler global::UnityEngine.MonoBehaviour
+base AbilityGrid global::UnityEngine.MonoBehaviour
+base SelectAbility global::UnityEngine.MonoBehaviour
+base AbilityReadyIndicator global::UnityEngine.MonoBehaviour
+base ResizablePlatform global::UnityEngine.MonoBehaviour
+base PlatformTransform global::UnityEngine.MonoBehaviour
+base ThrowItem2 global::UnityEngine.MonoBehaviour
+base GrenadeExplode global::UnityEngine.MonoBehaviour
+base Projectile global::UnityEngine.MonoBehaviour
+base NamedSpriteList global::UnityEngine.ScriptableObject
+
+iface IPlayerIdHolder
+iface IUpdatable
+iface IAbilityComponent
+
+# Members that public plugins only *override* (never call) — they exist as virtual/abstract in the real
+# assembly. Bopl² overrides all of them, which is valid whether the real member is virtual or abstract.
+raw MonoUpdatable public virtual void Init() => throw null;
+raw AbilityMonoBehaviour public virtual bool IgnoreNextCooldown { get => throw null; }
+raw AbilityMonoBehaviour public virtual void UpdateCooldowns(global::PlayerBody a0) => throw null;
+raw AbilityMonoBehaviour public virtual void EnterAbility(global::PlayerInfo a0, global::System.Action<global::AbilityExitInfo> a1) => throw null;
+
+enum CauseOfDeath

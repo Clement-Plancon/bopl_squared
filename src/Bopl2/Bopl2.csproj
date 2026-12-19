@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Bopl² — BepInEx 5 plugin for Bopl Battle.
+
+    Game references:
+      * If BoplGameDir points at a Bopl Battle install, the real Assembly-CSharp.dll is referenced
+        (dotnet build -p:BoplGameDir="C:\Program Files (x86)\Steam\steamapps\common\Bopl Battle").
+      * Otherwise the signature-only stubs in lib/GameStubs are used. They are never shipped.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>Bopl2</AssemblyName>
+    <RootNamespace>Bopl2</RootNamespace>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <Deterministic>true</Deterministic>
+    <Version>1.0.0</Version>
+    <Product>Bopl²</Product>
+    <Description>Bopl² — five new abilities for Bopl Battle.</Description>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <DebugType>embedded</DebugType>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);CS0618</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(BoplGameDir)' != ''">
+    <BoplManaged>$(BoplGameDir)\BoplBattle_Data\Managed</BoplManaged>
+    <UseRealGame Condition="Exists('$(BoplManaged)\Assembly-CSharp.dll')">true</UseRealGame>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The simulation core is compiled into the plugin so Bopl² ships as a single DLL. -->
+    <Compile Include="..\Bopl2.Simulation\**\*.cs" Exclude="..\Bopl2.Simulation\obj\**;..\Bopl2.Simulation\bin\**" LinkBase="Simulation" />
+    <EmbeddedResource Include="..\..\assets\icons\*.png" LogicalName="Bopl2.Icons.%(Filename).png" />
+    <EmbeddedResource Include="..\..\assets\sfx\*.wav" LogicalName="Bopl2.Sfx.%(Filename).wav" />
+    <EmbeddedResource Include="..\..\assets\fx\*.png" LogicalName="Bopl2.Fx.%(Filename).png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="UnityEngine.Modules" Version="2022.3.60" IncludeAssets="compile" PrivateAssets="all" />
+    <PackageReference Include="BepInEx.Core" Version="5.4.21" IncludeAssets="compile" PrivateAssets="all" />
+    <PackageReference Include="BepInEx.PluginInfoProps" Version="2.1.0" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(UseRealGame)' == 'true'">
+    <Reference Include="Assembly-CSharp"><HintPath>$(BoplManaged)\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+  <ItemGroup Condition="'$(UseRealGame)' != 'true'">
+    <ProjectReference Include="..\..\lib\GameStubs\GameStubs.csproj" Private="false" />
+  </ItemGroup>
+</Project>

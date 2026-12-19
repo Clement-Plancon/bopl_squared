@@ -1,0 +1,9 @@
+{
+  "name": "Bopl2",
+  "version_number": "1.0.0",
+  "website_url": "https://github.com/Clement-Plancon/bopl_squared",
+  "description": "Bopl² — five new, fully original abilities for Bopl Battle, with their own art, effects and sounds. Online-safe.",
+  "dependencies": [
+    "BepInEx-BepInExPack-5.4.2305"
+  ]
+}
