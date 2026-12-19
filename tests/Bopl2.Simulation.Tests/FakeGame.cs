@@ -21,6 +21,12 @@ namespace Bopl2.Simulation.Tests
             public bool Alive = true;
             public bool Invulnerable;
             public int KilledBy = -1;
+            /// <summary>Native-style gravity: speed added downward per tick, then a vertical drag of
+            /// GravityPerTick / MaxFall (PlayerPhysics.AddGravityFactor).</summary>
+            public F GravityPerTick = F.Milli(1600);
+            public F MaxFall = F.FromInt(27);
+            /// <summary>When true the slime sticks to platform surfaces it reaches (top from above, bottom from below).</summary>
+            public bool Sticky = true;
         }
 
         public sealed class Obj
@@ -87,8 +93,15 @@ namespace Bopl2.Simulation.Tests
                 foreach (var s in SlimeList)
                 {
                     if (!s.Alive) continue;
-                    if (!s.Grounded) s.Vel = new FV2(s.Vel.X, s.Vel.Y - Gravity * Dt);
+                    if (!s.Grounded)
+                    {
+                        F vy = s.Vel.Y - s.GravityPerTick;
+                        vy -= (s.GravityPerTick / s.MaxFall) * vy;
+                        s.Vel = new FV2(s.Vel.X, vy);
+                    }
+                    var from = s.Pos;
                     s.Pos += s.Vel * Dt;
+                    if (!s.Grounded && s.Sticky) TryLand(s, from);
                     if (s.Pos.Y < Water) { s.Alive = false; Log.Add($"drown {s.Handle}"); }
                 }
                 foreach (var o in Objects)
@@ -102,6 +115,46 @@ namespace Bopl2.Simulation.Tests
             world.Step(Dt);
         }
 
+        /// <summary>Lands a slime that crossed a platform's top (moving down) or bottom (moving up) surface this tick.</summary>
+        private void TryLand(Slime s, FV2 from)
+        {
+            foreach (var p in Platforms)
+            {
+                F top = p.Y + s.Radius;
+                F bottom = p.Y - p.Thickness - s.Radius;
+                if (s.Vel.Y < F.Zero && from.Y >= top && s.Pos.Y <= top)
+                {
+                    F x = Cross(from, s.Pos, top);
+                    if (x < p.X0 || x > p.X1) continue;
+                    Land(s, p, new FV2(x, top));
+                    return;
+                }
+                if (s.Vel.Y > F.Zero && from.Y <= bottom && s.Pos.Y >= bottom)
+                {
+                    F x = Cross(from, s.Pos, bottom);
+                    if (x < p.X0 || x > p.X1) continue;
+                    Land(s, p, new FV2(x, bottom));
+                    return;
+                }
+            }
+        }
+
+        private static F Cross(FV2 a, FV2 b, F y)
+        {
+            F dy = b.Y - a.Y;
+            if (dy == F.Zero) return a.X;
+            return a.X + (b.X - a.X) * ((y - a.Y) / dy);
+        }
+
+        private void Land(Slime s, Platform p, FV2 at)
+        {
+            s.Grounded = true;
+            s.Ground = p.Handle;
+            s.Pos = at;
+            s.Vel = FV2.Zero;
+            Log.Add($"land {s.Handle} on {p.Handle}");
+        }
+
         public void CollectSlimes(List<SlimeView> into)
         {
             foreach (var s in SlimeList)
@@ -111,7 +164,8 @@ namespace Bopl2.Simulation.Tests
                 {
                     Handle = s.Handle, PlayerId = s.PlayerId, Team = s.Team, Position = s.Pos, Velocity = s.Vel,
                     Radius = s.Radius, Scale = s.Scale, Grounded = s.Grounded, GroundHandle = s.Ground,
-                    GroundNormal = FV2.Up, Invulnerable = s.Invulnerable,
+                    GroundNormal = s.Grounded ? SurfaceNormal(s.Ground, s.Pos) : FV2.Up, Invulnerable = s.Invulnerable,
+                    GravityPerTick = s.GravityPerTick, MaxFallSpeed = s.MaxFall,
                     GroundParam = s.Grounded ? SurfaceParam(s.Ground, s.Pos) : F.Zero,
                     GroundSpeed = s.Grounded ? s.Vel.X : F.Zero,
                 });
@@ -180,15 +234,18 @@ namespace Bopl2.Simulation.Tests
             F best = distance;
             foreach (var p in Platforms)
             {
-                // Only the top surface, hit from above.
-                if (direction.Y >= F.Zero || origin.Y < p.Y) continue;
-                F t = (p.Y - origin.Y) / direction.Y;
+                // Top surface hit from above, bottom surface hit from below (the slab's ends are ignored).
+                bool down = direction.Y < F.Zero;
+                if (direction.Y == F.Zero) continue;
+                F y = down ? p.Y : p.Y - p.Thickness;
+                if (down ? origin.Y < y : origin.Y > y) continue;
+                F t = (y - origin.Y) / direction.Y;
                 if (t < F.Zero || t > best) continue;
                 F x = origin.X + direction.X * t;
                 if (x < p.X0 || x > p.X1) continue;
                 best = t;
                 found = true;
-                hit = new RayHit { Point = new FV2(x, p.Y), Normal = FV2.Up, Distance = t, PlatformHandle = p.Handle };
+                hit = new RayHit { Point = new FV2(x, y), Normal = down ? FV2.Up : FV2.Down, Distance = t, PlatformHandle = p.Handle };
             }
             return found;
         }

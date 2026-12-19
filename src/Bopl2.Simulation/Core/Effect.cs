@@ -42,6 +42,9 @@ namespace Bopl2.Sim
         public bool Ended { get; private set; }
         public EndReason EndedBy { get; private set; }
 
+        /// <summary>True while this effect suspends Fatum countdowns (see <see cref="PowerWorld.FateHeld"/>).</summary>
+        public virtual bool HoldsFate => false;
+
         /// <summary>True if a new press of the same ability slot must be routed to this effect.</summary>
         public virtual bool AcceptsRecast => false;
 

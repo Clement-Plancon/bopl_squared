@@ -5,5 +5,9 @@ namespace Bopl2.Sim
     {
         None = 0,
         Contour = 1,
+        Fatum = 2,
+        Soleil = 3,
+        Carambole = 4,
+        Verre = 5,
     }
 }

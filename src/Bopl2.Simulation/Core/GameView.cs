@@ -24,6 +24,11 @@ namespace Bopl2.Sim
         public F GroundSpeed;
         /// <summary>True while the game itself protects this body (spawn protection, ability states, ...).</summary>
         public bool Invulnerable;
+        /// <summary>Downward speed the game adds to this slime every simulation tick while airborne
+        /// (PlayerPhysics gravity_accel x gravity_modifier, halved on space levels).</summary>
+        public F GravityPerTick;
+        /// <summary>The slime's own terminal fall speed parameter (PlayerPhysics gravity_maxFallSpeed).</summary>
+        public F MaxFallSpeed;
     }
 
     /// <summary>Broad class of a free physics object, used by powers to decide how to treat it.</summary>

@@ -212,9 +212,32 @@ namespace Bopl2.Bridge
                 }
                 var pc = s.GetActivePlayerCollision();
                 v.Invulnerable = pc != null && !pc.IsDestroyed && pc.IsInvulnerable;
+                ReadGravity(s, ref v);
                 return true;
             }
             catch { return false; }
+        }
+
+        /// <summary>
+        /// The slime's own gravity, exactly as PlayerPhysics.AddGravityFactor applies it each tick (the formula is
+        /// reproduced by the OmniGravity and AntigravityMod plugins): <c>a = gravity_accel * gravity_modifier</c>,
+        /// halved on space levels, then a drag of <c>a / gravity_maxFallSpeed</c> on the vertical speed.
+        /// </summary>
+        private static void ReadGravity(SlimeController s, ref SlimeView v)
+        {
+            v.GravityPerTick = F.Milli(1600);
+            v.MaxFallSpeed = F.FromInt(27);
+            try
+            {
+                var pp = s.playerPhysics;
+                if (pp == null) return;
+                F g = (pp.gravity_accel * pp.gravity_modifier).ToF();
+                if (Constants.isSpaceLevel) g = g / 2;
+                v.GravityPerTick = g;
+                F maxFall = pp.gravity_maxFallSpeed.ToF();
+                if (maxFall > F.Zero) v.MaxFallSpeed = maxFall;
+            }
+            catch { }
         }
 
         /// <summary>Unit tangent of a platform outline at an arc length, pointing towards increasing arc length.</summary>

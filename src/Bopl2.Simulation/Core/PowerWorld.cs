@@ -45,6 +45,12 @@ namespace Bopl2.Sim
 
         public long Tick => View.Tick;
 
+        /// <summary>Length of the game's simulation tick, as last passed to <see cref="Step"/>.</summary>
+        public F TickDt { get; private set; } = F.Ratio(1, 50);
+
+        /// <summary>True while some effect suspends fate (a Soleil gaze): Fatum countdowns wait for it.</summary>
+        public bool FateHeld { get; private set; }
+
         // ------------------------------------------------------------------ registration
 
         public void Register(IPowerLogic logic) { logics[(int)logic.Kind] = logic; }
@@ -113,10 +119,15 @@ namespace Bopl2.Sim
 
         public void Step(F dt)
         {
-            if (effects.Count == 0 && spawned.Count == 0) return;
+            if (dt > F.Zero) TickDt = dt;
+            if (effects.Count == 0 && spawned.Count == 0) { FateHeld = false; return; }
             if (View.TimeStopped) return; // Bopl² effects freeze with the rest of the world.
             killedThisTick.Clear();
             RefreshSlimes();
+            bool held = false;
+            for (int i = 0; i < effects.Count; i++)
+                if (!effects[i].Ended && effects[i].HoldsFate) { held = true; break; }
+            FateHeld = held;
             stepping = true;
             try
             {
@@ -156,6 +167,7 @@ namespace Bopl2.Sim
             slimes.Clear();
             killedThisTick.Clear();
             slimesTick = long.MinValue;
+            FateHeld = false;
             Fx.Clear();
         }
 
@@ -168,6 +180,24 @@ namespace Bopl2.Sim
             slimesTick = t;
             slimes.Clear();
             View.CollectSlimes(slimes);
+        }
+
+        /// <summary>Live effects of one kind cast by one ability instance (newest last).</summary>
+        public Effect FindLive(PowerKind kind, int casterKey)
+        {
+            for (int i = spawned.Count - 1; i >= 0; i--)
+                if (!spawned[i].Ended && spawned[i].Kind == kind && spawned[i].CasterKey == casterKey) return spawned[i];
+            for (int i = effects.Count - 1; i >= 0; i--)
+                if (!effects[i].Ended && effects[i].Kind == kind && effects[i].CasterKey == casterKey) return effects[i];
+            return null;
+        }
+
+        /// <summary>True if any live effect of <paramref name="kind"/> exists (any caster).</summary>
+        public bool AnyLive(PowerKind kind)
+        {
+            for (int i = 0; i < effects.Count; i++) if (!effects[i].Ended && effects[i].Kind == kind) return true;
+            for (int i = 0; i < spawned.Count; i++) if (!spawned[i].Ended && spawned[i].Kind == kind) return true;
+            return false;
         }
 
         /// <summary>Forces the slime snapshot to be re-read (after a power moved slimes this tick).</summary>

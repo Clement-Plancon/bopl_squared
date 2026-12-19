@@ -89,6 +89,7 @@ namespace Bopl2.Registry
                 Kind = Kind,
                 CasterKey = casterKey,
                 PlayerId = pi.playerId,
+                Team = player != null ? player.Team : pi.playerId,
                 Slot = pi.AbilityButtonUsedIndex012,
                 SlimeHandle = slime != null ? slime.HierarchyNumber : -1,
                 Position = pos,

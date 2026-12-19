@@ -127,8 +127,9 @@ namespace Bopl2.Simulation.Tests
             var caster = game.AddSlime(0, new FV2(F.FromInt(6), F.FromInt(4)));
             var enemy = Stand(game, plat, 1, F.FromInt(10));
             Assert.Equal(CastResult.Cooldown, world.Cast(Cast(caster)));
-            for (int i = 0; i < 200 && world.Effects.Count > 0; i++) game.StepGame(world);
-            Assert.False(enemy.Grounded);
+            bool launched = false;
+            for (int i = 0; i < 200 && world.Effects.Count > 0; i++) { game.StepGame(world); launched |= !enemy.Grounded; }
+            Assert.True(launched);
 
             var (game2, world2, _) = Arena();
             var high = game2.AddSlime(0, new FV2(F.FromInt(6), F.FromInt(30)));
