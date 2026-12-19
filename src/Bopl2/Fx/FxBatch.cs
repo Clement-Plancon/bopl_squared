@@ -16,7 +16,11 @@ namespace Bopl2.Fx
     /// </summary>
     internal static class FxAtlas
     {
-        public static readonly string[] Names = { "soft", "dot", "ring", "ringsoft", "halo", "streak", "spark", "shard", "grain" };
+        public static readonly string[] Names =
+        {
+            "soft", "dot", "ring", "ringsoft", "halo", "streak", "spark", "shard", "grain",
+            "solid", "bar", "blob", "blobline", "almond", "almondline", "chalk", "crack",
+        };
         private static FxSprite[] sprites;
         public static Texture2D Texture { get; private set; }
 
@@ -60,7 +64,22 @@ namespace Bopl2.Fx
     }
 
     /// <summary>Atlas entries, same order as <see cref="FxAtlas.Names"/>.</summary>
-    internal enum FxShape : byte { Soft, Dot, Ring, RingSoft, Halo, Streak, Spark, Shard, Grain }
+    internal enum FxShape : byte
+    {
+        Soft, Dot, Ring, RingSoft, Halo, Streak, Spark, Shard, Grain,
+        /// <summary>Opaque white (filled triangles).</summary>
+        Solid,
+        /// <summary>Line body: opaque along its length, anti-aliased across (strokes, polylines).</summary>
+        Bar,
+        /// <summary>Slime silhouette, filled / outline.</summary>
+        Blob, BlobLine,
+        /// <summary>Eye-shaped lens, filled / outline.</summary>
+        Almond, AlmondLine,
+        /// <summary>Hand-drawn chalk ring.</summary>
+        Chalk,
+        /// <summary>Spider-web glass fracture.</summary>
+        Crack,
+    }
 
     internal enum FxLayer : byte
     {
@@ -181,6 +200,31 @@ namespace Bopl2.Fx
             float len = d.magnitude;
             if (len < 1e-4f) return;
             Quad(layer, shape, (a + b) * 0.5f, new Vector2(len + width, width), Mathf.Atan2(d.y, d.x), color);
+        }
+
+        /// <summary>A line of exact length between two points (no caps), for strokes and polylines.</summary>
+        public void Line(FxLayer layer, Vector2 a, Vector2 b, float width, Color color)
+        {
+            var d = b - a;
+            float len = d.magnitude;
+            if (len < 1e-4f) return;
+            Quad(layer, FxShape.Bar, (a + b) * 0.5f, new Vector2(len, width), Mathf.Atan2(d.y, d.x), color);
+        }
+
+        /// <summary>A filled triangle with one colour per corner (for veils and fills).</summary>
+        public void Tri(FxLayer layer, Vector2 a, Vector2 b, Vector2 c, Color ca, Color cb, Color cc)
+        {
+            if (!Ready || (ca.a <= 0.003f && cb.a <= 0.003f && cc.a <= 0.003f)) return;
+            var d = layers[(int)layer];
+            if (d.Count >= MaxQuads) { Warn(); return; }
+            var sp = FxAtlas.Get(FxShape.Solid);
+            var uv = (sp.Uv0 + sp.Uv1) * 0.5f;
+            int v = d.Count * 4;
+            // Second triangle of the quad (v, v+2, v+3) is degenerate.
+            d.Verts[v] = a; d.Verts[v + 1] = b; d.Verts[v + 2] = c; d.Verts[v + 3] = c;
+            d.Uvs[v] = uv; d.Uvs[v + 1] = uv; d.Uvs[v + 2] = uv; d.Uvs[v + 3] = uv;
+            d.Cols[v] = ca; d.Cols[v + 1] = cb; d.Cols[v + 2] = cc; d.Cols[v + 3] = cc;
+            d.Count++;
         }
 
         public void End()

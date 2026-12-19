@@ -68,6 +68,17 @@ namespace Bopl2.Bridge
             return null;
         }
 
+        /// <summary>Lookup for drawing only: reads the registration list without touching any simulation cache.</summary>
+        public static SlimeController SlimeByHandleForPresentation(int handle)
+        {
+            for (int i = 0; i < slimes.Count; i++)
+            {
+                var s = slimes[i];
+                if (s != null && !s.IsDestroyed && s.HierarchyNumber == handle && IsActive(s)) return s;
+            }
+            return null;
+        }
+
         public static FV2 SlimeVelocity(SlimeController s)
         {
             try
@@ -252,15 +263,15 @@ namespace Bopl2.Bridge
         // ------------------------------------------------------------------ platforms
 
         private static readonly Dictionary<int, StickyRoundedRectangle> platformCache = new Dictionary<int, StickyRoundedRectangle>();
-        private static long platformCacheTick = -1;
 
-        /// <summary>A live platform by its hierarchy number (cached per tick; lookups only, never iterated).</summary>
+        /// <summary>
+        /// A live platform by its hierarchy number. The cache only speeds up lookups: a miss always rescans, so
+        /// the answer never depends on who asked before (simulation or presentation) — a requirement for
+        /// lockstep determinism.
+        /// </summary>
         public static StickyRoundedRectangle PlatformByHandle(int handle)
         {
             if (platformCache.TryGetValue(handle, out var cached) && cached != null && !cached.IsDestroyed) return cached;
-            long t = Tick();
-            if (t == platformCacheTick) return null; // already rescanned this tick
-            platformCacheTick = t;
             platformCache.Clear();
             try
             {
@@ -275,7 +286,6 @@ namespace Bopl2.Bridge
         public static void ClearCaches()
         {
             platformCache.Clear();
-            platformCacheTick = -1;
         }
 
         /// <summary>Fills a simulation snapshot of a free physics object.</summary>

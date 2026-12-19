@@ -44,7 +44,7 @@ namespace Bopl2.Sim.Powers
     public sealed class GlassPane : Effect
     {
         public const byte CueVitrify = 1;  // A = point hit by the cast, B = caster position
-        public const byte CueShatter = 2;  // A = body position, B = surface normal, Value = impact speed
+        public const byte CueShatter = 2;  // A = body position, B = surface normal, Value = impact speed, PlayerId = victim
         public const byte CueCrack = 3;    // A = body position, B = surface normal, Value = impact / shatter speed
         public const byte CueTouch = 4;    // A = body position, B = surface normal (a harmless landing)
         public const byte CueRevert = 5;   // A = anchor point (glass turns back to stone)
@@ -165,7 +165,8 @@ namespace Bopl2.Sim.Powers
                 if (world.Kill(s.Handle, OwnerId))
                 {
                     Shattered++;
-                    world.Emit(this, CueShatter, s.Position, normal, impact);
+                    // The cue carries the victim's player id (for the colour of its shards), not the owner's.
+                    world.Emit(Kind, CueShatter, Id, s.PlayerId, s.Position, normal, impact);
                     return;
                 }
             }

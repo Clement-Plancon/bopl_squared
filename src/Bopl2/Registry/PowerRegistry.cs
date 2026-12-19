@@ -11,6 +11,8 @@ namespace Bopl2.Registry
         /// <summary>Stable id used as the ability's name in the game's list. Never localised, never renamed.</summary>
         public string Id;
         public string DisplayName;
+        /// <summary>File name (without extension) of the icon under assets/icons.</summary>
+        public string IconResource;
         public Type Behaviour;
         public bool Offensive;
         public bool OnlyCastableOnGround;
@@ -110,7 +112,7 @@ namespace Bopl2.Registry
 
         private static void EnsureTemplate(PowerDefinition def, Sprite nativeTemplate)
         {
-            if (def.Icon == null) def.Icon = Fx.IconFactory.Build(def.Id, nativeTemplate);
+            if (def.Icon == null) def.Icon = Fx.IconFactory.Build(def.IconResource ?? def.Id, nativeTemplate);
             if (def.Template != null) return;
             var go = new GameObject("Bopl2_" + def.Id);
             go.SetActive(false); // instances are activated by the game when cast

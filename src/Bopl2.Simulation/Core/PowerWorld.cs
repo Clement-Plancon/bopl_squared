@@ -40,7 +40,8 @@ namespace Bopl2.Sim
         /// <summary>Live effects in creation order. Read-only for the presentation layer.</summary>
         public IReadOnlyList<Effect> Effects => effects;
 
-        /// <summary>Slime bodies as of the current tick (refreshed lazily once per tick).</summary>
+        /// <summary>Slime bodies as of the current tick (refreshed lazily once per tick). Simulation use only:
+        /// presenters read live positions from the game instead.</summary>
         public List<SlimeView> Slimes { get { RefreshSlimes(); return slimes; } }
 
         public long Tick => View.Tick;
@@ -173,10 +174,17 @@ namespace Bopl2.Sim
 
         // ------------------------------------------------------------------ helpers for effects
 
+        /// <summary>
+        /// True while the game is inside a simulation tick. Outside it (rendering, menus), the slime snapshot is
+        /// never re-read: whatever the presentation layer looks at, the simulation sees exactly the same data on
+        /// every client. The plugin closes the window after each tick; tests leave it open.
+        /// </summary>
+        public bool SimulationOpen { get; set; } = true;
+
         private void RefreshSlimes()
         {
             long t = View.Tick;
-            if (t == slimesTick) return;
+            if (t == slimesTick || !SimulationOpen) return;
             slimesTick = t;
             slimes.Clear();
             View.CollectSlimes(slimes);

@@ -10,6 +10,7 @@ namespace Bopl2.Fx
     {
         public FxBatch Batch;
         public FxParticles Particles;
+        public FxRings Rings;
         public FxRandom Rng = new FxRandom(0xB0915EEDu);
         /// <summary>Unscaled-by-pause presentation time and delta (seconds).</summary>
         public float Time, Dt;
@@ -19,6 +20,10 @@ namespace Bopl2.Fx
 
         /// <summary>Number of particles to emit for a nominal count, scaled by intensity (at least 1).</summary>
         public int Count(int nominal) => Mathf.Max(1, Mathf.RoundToInt(nominal * Intensity));
+
+        /// <summary>Frames left in a visual-only hit-pause (particles freeze; the simulation never does).</summary>
+        public int HitPauseFrames;
+        public void HitPause(int frames) { if (frames > HitPauseFrames) HitPauseFrames = frames; }
 
         /// <summary>Caps flash opacity when the reduced-flashes option is on.</summary>
         public float Flash(float alpha) => ReducedFlashes ? Mathf.Min(alpha, 0.35f) : alpha;
@@ -36,8 +41,37 @@ namespace Bopl2.Fx
         public virtual void Draw(Effect e, FxContext ctx) { }
         /// <summary>Called once when an effect drawn earlier is no longer in the world (stop loops, release state).</summary>
         public virtual void OnGone(int effectId, FxContext ctx) { }
+        /// <summary>Called once per rendered frame, before effects are drawn (presenter-owned animations).</summary>
+        public virtual void Update(FxContext ctx) { }
         /// <summary>Round change: forget everything.</summary>
         public virtual void Clear() { }
+
+        private readonly Dictionary<int, string> loopKeys = new Dictionary<int, string>();
+
+        /// <summary>A stable loop key for one effect, built once (no per-frame string allocation).</summary>
+        protected string LoopKey(int effectId)
+        {
+            if (!loopKeys.TryGetValue(effectId, out var k))
+            {
+                k = "bopl2." + Kind + "." + effectId;
+                loopKeys[effectId] = k;
+            }
+            return k;
+        }
+
+        /// <summary>Fades out the loop of one effect and forgets its key.</summary>
+        protected void StopLoop(int effectId, float fade)
+        {
+            if (!loopKeys.TryGetValue(effectId, out var k)) return;
+            Audio.Sfx.StopLoop(k, fade);
+            loopKeys.Remove(effectId);
+        }
+
+        internal void ForgetLoops()
+        {
+            foreach (var kv in loopKeys) Audio.Sfx.StopLoop(kv.Value, 0.1f);
+            loopKeys.Clear();
+        }
     }
 
     /// <summary>
@@ -49,6 +83,7 @@ namespace Bopl2.Fx
     {
         private static readonly FxBatch batch = new FxBatch();
         private static readonly FxParticles particles = new FxParticles();
+        private static readonly FxRings rings = new FxRings();
         private static readonly FxContext ctx = new FxContext();
         private static readonly Presenter[] presenters = new Presenter[16];
         private static readonly Dictionary<int, PowerKind> drawnLast = new Dictionary<int, PowerKind>();
@@ -73,6 +108,7 @@ namespace Bopl2.Fx
                 batch.Init();
                 ctx.Batch = batch;
                 ctx.Particles = particles;
+                ctx.Rings = rings;
             }
             if (!batch.Ready) { DrainOnly(); return; }
 
@@ -91,6 +127,15 @@ namespace Bopl2.Fx
                     if (p == null) continue;
                     try { p.OnCue(e, ctx); } catch (System.Exception ex) { Report(ex); }
                 }
+            }
+            for (int i = 0; i < presenters.Length; i++)
+            {
+                if (presenters[i] == null) continue;
+                try { presenters[i].Update(ctx); } catch (System.Exception ex) { Report(ex); }
+            }
+            if (SimHost.HasWorld)
+            {
+                var world = SimHost.World;
                 drawnNow.Clear();
                 var effects = world.Effects;
                 for (int i = 0; i < effects.Count; i++)
@@ -112,7 +157,9 @@ namespace Bopl2.Fx
                 drawnLast.Clear();
                 foreach (var kv in drawnNow) drawnLast[kv.Key] = kv.Value;
             }
-            particles.Update(ctx.Dt);
+            if (ctx.HitPauseFrames > 0) ctx.HitPauseFrames--;
+            else { particles.Update(ctx.Dt); rings.Update(ctx.Dt); }
+            rings.Draw(batch);
             particles.Draw(batch);
             Dev.DevTools.DrawOverlay(batch);
             batch.End();
@@ -132,6 +179,7 @@ namespace Bopl2.Fx
         public static void ClearAll()
         {
             particles.Clear();
+            rings.Clear();
             foreach (var kv in drawnLast)
             {
                 var p = For(kv.Value);
@@ -141,7 +189,7 @@ namespace Bopl2.Fx
             drawnNow.Clear();
             for (int i = 0; i < presenters.Length; i++)
             {
-                try { presenters[i]?.Clear(); } catch { }
+                try { presenters[i]?.Clear(); presenters[i]?.ForgetLoops(); } catch { }
             }
             if (batch.Ready) { batch.Begin(); batch.End(); }
         }

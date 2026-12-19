@@ -44,6 +44,9 @@ namespace Bopl2.Registry
 
         public static F CooldownFor(PowerKind kind, int casterKey) => World.CooldownOf(kind);
 
+        internal static void OpenTick() { if (world != null) world.SimulationOpen = true; }
+        internal static void CloseTick() { if (world != null) world.SimulationOpen = false; }
+
         internal static void Step(Fix dt)
         {
             if (world == null) return;
@@ -69,8 +72,16 @@ namespace Bopl2.Registry
     [HarmonyPatch(typeof(Updater), "TickSimulation")]
     internal static class Updater_TickSimulation_Patch
     {
+        /// <summary>Opens the simulation window: slime snapshots may only be (re)read inside a game tick.</summary>
+        [HarmonyPrefix]
+        private static void Prefix() => SimHost.OpenTick();
+
         [HarmonyPostfix]
-        private static void Postfix(Fix __0) => SimHost.Step(__0);
+        private static void Postfix(Fix __0)
+        {
+            SimHost.Step(__0);
+            SimHost.CloseTick();
+        }
     }
 
     [HarmonyPatch(typeof(Updater), "PreLevelLoad")]
