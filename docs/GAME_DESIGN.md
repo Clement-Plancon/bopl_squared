@@ -377,8 +377,8 @@ tiennent, puis jaillit en geyser de l'autre côté, là où les deux fronts se r
 
 - **Palette (vert)** : clair `#b8f5cf`, base `#3fcf86`, profond `#1b7a52`, écume `#f4fff8`. La poussière reprend le
   gris-lilas des plateformes.
-- **Icône** : une dalle de pierre arrondie ceinturée d'une onde verte. Deux arcs partent d'un point d'impact en bas
-  et font le tour de la dalle, avec une gerbe d'écume au sommet, là où les fronts se rejoignent.
+- **Icône** : une dalle de pierre arrondie sur laquelle une grande vague verte déferle vers la droite, crête
+  d'écume enroulée vers l'avant, suivie de deux traits de vitesse.
 - **Activation** : un éclair bref, un anneau de choc aplati le long de la surface (la frappe s'étale de côté, pas
   vers le haut), de la poussière soulevée des deux côtés et des éclats projetés. Léger tremblement de caméra.
 - **Anticipation** : la bosse elle-même. Chaque front est une bosse verte d'environ 0,55 u de haut qui suit le vrai

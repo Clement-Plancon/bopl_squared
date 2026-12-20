@@ -45,9 +45,10 @@ Encre de contour commune : `#1d1b2c`. Ombre portée : la même encre à 35 % d'o
 
 ### Contour — vert
 
-- **Icône** : une dalle de pierre arrondie (gris-lilas, comme les plateformes) ceinturée d'une onde verte. Deux
-  arcs partent d'un point d'impact en bas et font le tour de la dalle, avec une gerbe d'écume au sommet, là où
-  les deux fronts se rejoignent.
+- **Icône** : une dalle de pierre arrondie (gris-lilas, comme les plateformes) sur laquelle une grande vague verte
+  déferle vers la droite. La vague naît du dessus de la dalle, sa crête d'écume s'enroule vers l'avant et son
+  front retombe sur l'extrémité arrondie de la dalle. Deux traits de vitesse la suivent. Une seule vague suffit :
+  à 64 px, deux fronts et un geyser se lisaient moins bien qu'une seule vague qui court.
 - **Activation** : écrasement du lanceur vers sa surface (squash), puis un anneau d'impact aplati le long de la
   surface et de la poussière soulevée des deux côtés.
 - **En cours** : deux fronts parcourent le contour de la plateforme. Chaque front est une bosse verte qui suit
