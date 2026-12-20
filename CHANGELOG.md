@@ -6,10 +6,27 @@ numérotation [SemVer](https://semver.org/lang/fr/).
 ## [1.0.2] — 2026-12-20
 
 Correction d'intégration après les premiers tests en jeu (Bopl Battle 2.5.1). Les cinq pouvoirs n'apparaissaient pas
-dans le menu de sélection. Une fois l'enregistrement déclenché, le jeu ne pouvait instancier aucun d'eux. Les
-pouvoirs, leurs mécaniques et leurs effets audiovisuels ne changent pas.
+dans le menu de sélection. Une fois l'enregistrement déclenché, le jeu ne pouvait instancier aucun d'eux. Cette
+version corrige aussi leurs noms et leur place dans la grille de sélection. Les pouvoirs, leurs mécaniques et
+leurs effets audiovisuels ne changent pas.
 
 ### Corrigé
+- **Noms des pouvoirs** : la grille demande le nom d'une capacité à `LocalizationTable.GetText`, avec le nom de
+  l'entrée en minuscules (`contour`). La table du jeu n'a pas d'entrée pour Bopl², donc le nom restait vide ou
+  brut. Un préfixe répond désormais pour les cinq clés de Bopl², dans le style des étiquettes du jeu :
+  `CONTOUR`, `FATUM`, `SOLEIL !`, `CARAMBOLE`, `VERRE`. Ces noms propres sont les mêmes dans toutes les langues.
+  Un postfixe exécuté en dernier rétablit ces noms si un autre mod remplace `GetText` en entier. Toute autre clé
+  reste au jeu.
+- **Place dans la grille** : avec 3 colonnes, les cinq cases de plus ajoutent deux lignes sous une grille qui n'a
+  pas de place sous sa dernière ligne. Après la construction de la grille, Bopl² resserre les lignes pour
+  qu'elle garde sa hauteur et le pas de ses colonnes. C'est la méthode de CrocAbilities et BindingChains sur la
+  2.5.1, qui obtiennent la même mise en page. Les champs privés de la grille sont lus par leur nom et vérifiés une
+  fois, jamais par injection Harmony : un champ manquant ferait échouer tous les patchs suivants de
+  `AbilityGrid.Awake`, y compris ceux des autres mods.
+- **Index en ligne** : l'objet modèle de chaque pouvoir s'appelait `Bopl2_Contour`… Or l'hôte d'une partie en
+  ligne transmet une capacité par la position, dans la liste, du nom de cet objet (`IndexOf`). Il obtenait −1,
+  envoyé comme 255. L'objet porte maintenant exactement le nom de l'entrée (`Contour`…). C'est ce que font les mods
+  de capacités publiés, et quatre mods publiés réimplémentent la recherche de l'hôte de cette façon.
 - **« The script 'Bopl2.Powers.ContourAbility' could not be instantiated! » / `cannot add ContourAbility`** : dans
   Bopl Battle 2.5.1, l'interface `IPlayerIdHolder` déclare trois méthodes : `GetPlayerId()`, `SetPlayerId(int)` et
   `Material GetPlayerMaterial()`. `PowerAbility`, la classe de base commune aux cinq pouvoirs, n'implémentait pas la
@@ -43,6 +60,13 @@ pouvoirs, leurs mécaniques et leurs effets audiovisuels ne changent pas.
   et reconstruisent un modèle que le jeu aurait détruit.
 
 ### Ajouté
+- Journal des menus, une ligne par sujet : `Bopl² names: …` donne le nom rendu par Bopl² et, pour comparaison,
+  celui du jeu pour Dash ; `Bopl² grid: …` donne les rangées avec et sans Bopl², la taille des cases et la
+  position du bas de la grille. L'erreur d'installation d'un hook donne aussi la cause la plus interne, que
+  l'enveloppe de HarmonyX (« IL Compile Error ») masque.
+- Tests des noms (casse de la clé, autres clés laissées au jeu, indépendance de la culture du système), de la
+  mise en page (rangées avec et sans Bopl², pas resserré, aucune injection de champ) et du nom de l'objet
+  modèle. Chacun échoue si l'on retire la correction correspondante (sept mutations vérifiées).
 - **Contrôle des composants au chargement** : Bopl² vérifie que le jeu peut charger les cinq composants de
   pouvoir avant de toucher aux menus. En cas d'échec, l'erreur nomme le membre manquant (par exemple
   `not implemented: IPlayerIdHolder.GetPlayerMaterial`). Bopl² reste alors désactivé plutôt que de mettre dans le
@@ -83,6 +107,9 @@ pouvoirs, leurs mécaniques et leurs effets audiovisuels ne changent pas.
   cette méthode, nomme `IPlayerIdHolder.GetPlayerMaterial`. Avec CoreCLR, la 1.0.1 échoue et la 1.0.2 charge
   aussi, mais CoreCLR refuse la classe dès qu'on la nomme, avant le contrôle. Cet `Assembly-CSharp` est le
   stub, pas le jeu.
+- Noms : sous Mono, avec le HarmonyX livré par BepInExPack 5.4.2305 (2.9.0), le patch de Bopl² installé sur le
+  `LocalizationTable` du stub donne `CONTOUR`, `FATUM`, `SOLEIL !`, `CARAMBOLE` et `VERRE`, quelle que soit la
+  casse de la clé. Les autres clés vont au code du jeu, et les noms tiennent face à un mod qui remplace `GetText`.
 
 ### Non vérifié
 - Aucun test en jeu n'a pu être fait dans l'environnement de développement. Le diagnostic repose sur les journaux
@@ -90,9 +117,17 @@ pouvoirs, leurs mécaniques et leurs effets audiovisuels ne changent pas.
 - Sans le jeu complet, les pouvoirs apparaîtront probablement dans la grille mais verrouillés : ils viennent après
   les capacités natives de la liste complète, au-delà de la taille de la liste gratuite. Bopl² ne lit pas la
   possession du jeu. La ligne `added 5 powers` seule ne prouve donc pas qu'ils sont sélectionnables.
-- Le nom affiché sous chaque pouvoir dans la grille passe par la table de traduction du jeu, que Bopl² ne modifie
-  pas : il sera probablement vide ou brut.
-- Avec cinq cases de plus, la dernière ligne de la grille pourrait déborder.
+- Noms : la casse des étiquettes natives n'est pas établie. Les indices concordants montrent des majuscules, et
+  le journal compare le nom de Dash donné par le jeu avec ceux de Bopl². Les menus qui lisent le nom de l'entrée
+  sans passer par `GetText` afficheront `Contour`.
+- Grille : la formule native de mise en page (nombre de colonnes, taille des cases) est reconstruite à partir de
+  mods publiés, et la mise en page de Bopl² lit les colonnes et la taille du panneau à l'exécution. Si le jeu
+  ne réapplique pas l'échelle des cases à chaque image, Bopl² l'applique une fois. La navigation vers et depuis
+  la dernière ligne incomplète est celle du jeu, comme avec CrocAbilities (37 cases), et n'a pas été testée.
+  Le sélecteur entre les manches a sa propre mise en page et n'a pas été examiné.
+- Un mod de capacités enregistré *après* Bopl² qui fait sa propre mise en page peut compter Bopl² dans sa
+  grille de base. Avec CrocAbilities dans l'ordre habituel, sa mise en page passe après celle de Bopl² et range
+  toutes les cases dans la hauteur de la grille native.
 
 ## [1.0.1] — 2026-12-20
 

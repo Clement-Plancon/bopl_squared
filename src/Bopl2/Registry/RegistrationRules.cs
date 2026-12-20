@@ -72,6 +72,49 @@ namespace Bopl2.Registry
             return true;
         }
 
+        // ---- Names shown by the game -------------------------------------------------------------------------------
+
+        /// <summary>
+        /// Label the game should show for the text key <paramref name="key"/>, or null if the key is not a Bopl² power.
+        /// The game looks an ability's label up with its list entry name, lower-cased (<c>"contour"</c>), in
+        /// <c>LocalizationTable.GetText</c>, whose table has no entry for Bopl² powers; other menus pass the name as
+        /// it is, so the match ignores case (ordinal, never culture-sensitive). <paramref name="labels"/> are already
+        /// in the game's style (upper case).
+        /// </summary>
+        public static string LabelFor(string key, IReadOnlyList<string> ids, IReadOnlyList<string> labels)
+        {
+            if (key == null || ids == null || labels == null) return null;
+            int n = Math.Min(ids.Count, labels.Count);
+            for (int i = 0; i < n; i++)
+                if (string.Equals(key, ids[i], StringComparison.OrdinalIgnoreCase)) return labels[i];
+            return null;
+        }
+
+        /// <summary>The label of a power, in the style of the game's ability labels: upper case, culture-invariant.</summary>
+        public static string LabelOf(string displayName) => displayName == null ? null : displayName.ToUpperInvariant();
+
+        // ---- Room in the character-select grid -------------------------------------------------------------------
+
+        /// <summary>
+        /// Rows of the ability grid with <paramref name="cells"/> cells, <paramref name="ours"/> of them Bopl²'s, in
+        /// <paramref name="columns"/> columns; and the rows without Bopl²'s cells. True when Bopl²'s cells add rows,
+        /// which must then be fitted into the height the grid had without them (the game's grid has no room below
+        /// its last row). Needs at least two rows without Bopl², so that there is a row step to shrink.
+        /// </summary>
+        public static bool FitGrid(int cells, int ours, int columns, out int rows, out int baseRows)
+        {
+            rows = columns > 0 && cells > 0 ? (cells + columns - 1) / columns : 0;
+            baseRows = columns > 0 && cells - ours > 0 ? (cells - ours + columns - 1) / columns : 0;
+            return columns > 0 && ours > 0 && baseRows >= 2 && rows > baseRows;
+        }
+
+        /// <summary>
+        /// Row step that puts the last of <paramref name="rows"/> rows where the last of <paramref name="baseRows"/>
+        /// rows was with a step of <paramref name="baseStep"/>: the grid keeps its height and its columns.
+        /// </summary>
+        public static float CompressedRowStep(float baseStep, int rows, int baseRows) =>
+            rows <= 1 ? baseStep : baseStep * (baseRows - 1) / (rows - 1);
+
         // ---- Can the runtime load a power component? -------------------------------------------------------------
 
         /// <summary>

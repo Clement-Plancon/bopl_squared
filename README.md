@@ -33,11 +33,12 @@ craie… La matrice complète est dans [`docs/SYNERGY_MATRIX.md`](docs/SYNERGY_M
 Les cinq pouvoirs apparaissent ensuite dans la sélection des capacités, au même titre que les pouvoirs natifs.
 
 Pour vérifier l'installation, ouvrez `BepInEx/LogOutput.log` :
-- au démarrage : `Bopl² 1.0.2 loaded: 5 powers, 6 hooks; power components load.` Si le jeu ne peut pas charger
+- au démarrage : `Bopl² 1.0.2 loaded: 5 powers, 8 hooks; power components load.` Si le jeu ne peut pas charger
   un composant de pouvoir (après une mise à jour du jeu, par exemple), une erreur nomme le membre en cause et
   Bopl² reste désactivé ;
 - après la sélection des personnages : `Bopl²: added 5 powers to the ability list 'AbilityIcons'`, suivi des index
   des cinq pouvoirs. Chaque étape de l'enregistrement y est notée une fois (lignes `Bopl² registration: …`).
+  Les lignes `Bopl² grid: …` et `Bopl² names: …` décrivent la mise en page de la grille et les noms affichés.
 
 Bopl² ne dépend pas du réglage `HideManagerGameObject` de `BepInEx.cfg`. Le jeu complet est probablement nécessaire :
 le jeu verrouille les entrées situées au-delà de sa liste gratuite, et les pouvoirs de Bopl² viennent après les
@@ -107,10 +108,11 @@ liste de contrôle à dérouler en jeu est dans `docs/TECHNICAL.md`, section 9.
 All players of an online match need the same version of Bopl².
 
 To check the install, open `BepInEx/LogOutput.log`:
-- at start-up: `Bopl² 1.0.2 loaded: 5 powers, 6 hooks; power components load.` If the game cannot load a power
+- at start-up: `Bopl² 1.0.2 loaded: 5 powers, 8 hooks; power components load.` If the game cannot load a power
   component (after a game update, say), an error names the member at fault and Bopl² stays disabled;
 - after visiting character select: `Bopl²: added 5 powers to the ability list 'AbilityIcons'` followed by the five
-  powers' indices. Every registration step is logged once (`Bopl² registration: …` lines).
+  powers' indices. Every registration step is logged once (`Bopl² registration: …` lines). The
+  `Bopl² grid: …` and `Bopl² names: …` lines describe the grid layout and the names shown.
 
 Bopl² does not depend on `HideManagerGameObject` in `BepInEx.cfg`. The full game is probably required: the game
 locks entries past its free list, and Bopl²'s powers come after the native abilities. Bopl² does not read whether

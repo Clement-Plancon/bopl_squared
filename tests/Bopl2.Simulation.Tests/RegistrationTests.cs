@@ -279,5 +279,117 @@ namespace Bopl2.Simulation.Tests
             Assert.Matches(@"else if \(!typesLoad\)\s*\{\s*Healthy = false;", plugin);
             Assert.Contains("RegistrationRules.AllComponentsLoad(components, typeof(PowerAbility)", Code("src/Bopl2/Registry/PowerRegistry.cs"));
         }
+
+        // ---- Names shown by the game's menus ------------------------------------------------------------------------
+
+        /// <summary>Ids and display names as PowerCatalog declares them (the catalog itself needs Unity).</summary>
+        private static (string[] ids, string[] labels) CatalogLabels()
+        {
+            var defs = Regex.Matches(Code("src/Bopl2/Powers/PowerCatalog.cs"), @"Def\(""(?<id>[^""]+)"",\s*""(?<name>[^""]+)""");
+            var ids = defs.Select(m => m.Groups["id"].Value).ToArray();
+            var labels = defs.Select(m => RegistrationRules.LabelOf(m.Groups["name"].Value)).ToArray();
+            return (ids, labels);
+        }
+
+        [Fact]
+        public void Names_EveryPowerHasAnUpperCaseLabel_FoundWhateverTheCaseOfTheKey()
+        {
+            var (ids, labels) = CatalogLabels();
+            Assert.Equal(Ids, ids);
+            Assert.Equal(new[] { "CONTOUR", "FATUM", "SOLEIL !", "CARAMBOLE", "VERRE" }, labels);
+            // The grid asks with the entry's name lower-cased; other menus pass it as it is.
+            Assert.Equal("CONTOUR", RegistrationRules.LabelFor("contour", ids, labels));
+            Assert.Equal("CONTOUR", RegistrationRules.LabelFor("Contour", ids, labels));
+            Assert.Equal("SOLEIL !", RegistrationRules.LabelFor("SOLEIL", ids, labels));
+            Assert.Equal("VERRE", RegistrationRules.LabelFor("verre", ids, labels));
+        }
+
+        [Fact]
+        public void Names_OtherKeysAreLeftToTheGame()
+        {
+            var (ids, labels) = CatalogLabels();
+            foreach (var key in new[] { "dash", "play", "", null, "soleil !", "verres", "contour ", "random" })
+                Assert.Null(RegistrationRules.LabelFor(key, ids, labels));
+        }
+
+        [Fact]
+        public void Names_DoNotDependOnThePlayersCulture()
+        {
+            // Turkish casing turns "i" into "İ": culture-sensitive upper-casing or comparison would change labels with
+            // the player's system language (SOLEİL) and miss keys that contain an i.
+            var saved = System.Globalization.CultureInfo.CurrentCulture;
+            try
+            {
+                System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("tr-TR");
+                var (ids, labels) = CatalogLabels();
+                Assert.Equal("SOLEIL !", RegistrationRules.LabelFor("soleil", ids, labels));
+                Assert.Equal("CARAMBOLE", RegistrationRules.LabelOf("Carambole"));
+                Assert.Equal("ID", RegistrationRules.LabelOf("id"));
+            }
+            finally { System.Globalization.CultureInfo.CurrentCulture = saved; }
+        }
+
+        [Fact]
+        public void Names_PatchAnswersOnlyForBopl2Keys_AndSurvivesAModReplacingGetText()
+        {
+            // Static check of the hook (the game's LocalizationTable is needed to run it; it was run by hand under
+            // Mono with the HarmonyX of BepInExPack 5.4.2305, see CHANGELOG).
+            var code = Code("src/Bopl2/Registry/MenuIntegration.cs");
+            Assert.Contains("[HarmonyPatch(typeof(LocalizationTable), \"GetText\", new[] { typeof(string), typeof(Language) })]", code);
+            Assert.Matches(@"bool Prefix\(string __0, ref string __result\)", code);
+            Assert.Matches(@"\[HarmonyPostfix, HarmonyPriority\(Priority\.Last\)\]\s*private static void Postfix\(string __0, ref string __result\)", code);
+            Assert.Matches(@"if \(label == null\) return true;", code);
+        }
+
+        // ---- Room in the character-select grid ------------------------------------------------------------------------
+
+        [Theory]
+        [InlineData(30, 0, 3, false, 10, 10)] // the game alone
+        [InlineData(35, 5, 3, true, 12, 10)]  // 29 natives + Random + Bopl²: two more rows
+        [InlineData(33, 3, 3, true, 11, 10)]
+        [InlineData(36, 5, 3, true, 12, 11)]  // another mod's cell already in the baseline
+        [InlineData(42, 5, 3, true, 14, 13)]
+        [InlineData(32, 1, 3, false, 11, 11)] // no new row
+        [InlineData(35, 5, 4, true, 9, 8)]    // if the game used 4 columns
+        [InlineData(6, 5, 3, false, 2, 1)]    // a one-row baseline has no row step to shrink
+        [InlineData(35, 5, 0, false, 0, 0)]
+        public void Grid_RowsWithAndWithoutBopl2(int cells, int ours, int columns, bool fit, int rows, int baseRows)
+        {
+            Assert.Equal(fit, RegistrationRules.FitGrid(cells, ours, columns, out int r, out int b));
+            Assert.Equal(rows, r);
+            Assert.Equal(baseRows, b);
+        }
+
+        [Fact]
+        public void Grid_CompressedRows_KeepTheGridsHeight()
+        {
+            // 12 rows in the height of 10: the last row's centre stays where it was.
+            float step = RegistrationRules.CompressedRowStep(100f, 12, 10);
+            Assert.Equal(900f, step * 11, 3);
+            Assert.True(step < 100f);
+            Assert.Equal(100f, RegistrationRules.CompressedRowStep(100f, 1, 1));
+        }
+
+        [Fact]
+        public void Grid_LayoutUsesNoHarmonyFieldInjection()
+        {
+            // HarmonyX 2.9 keeps a patch whose ___field is missing registered, and every later patch of the same
+            // method then fails, other mods' included: the grid's private fields are reached with FieldRefAccess.
+            var code = Code("src/Bopl2/Registry/MenuIntegration.cs");
+            Assert.DoesNotContain("___", code);
+            Assert.Contains("FieldRefAccess<AbilityGrid, AbilityGridEntry[]>(\"grid\")", code);
+            Assert.Matches(@"\[HarmonyPostfix, HarmonyPriority\(Priority\.First\)\]\s*private static void Postfix\(AbilityGrid __instance\)", code);
+        }
+
+        [Fact]
+        public void AbilityTemplate_IsNamedLikeItsListEntry()
+        {
+            // The online host sends an ability as NamedSpriteList.IndexOf(ability object name): "Bopl2_Contour" was
+            // not in the list (index -1, sent as 255).
+            var code = Code("src/Bopl2/Registry/PowerRegistry.cs");
+            Assert.Contains("new GameObject(def.Id)", code);
+            Assert.DoesNotContain("\"Bopl2_\" + def.Id", code);
+            Assert.Contains("new NamedSprite(def.Id, def.Icon, def.Template, def.Offensive)", code);
+        }
     }
 }

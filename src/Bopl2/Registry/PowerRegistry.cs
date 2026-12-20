@@ -251,7 +251,7 @@ namespace Bopl2.Registry
             return sb.ToString();
         }
 
-        /// <summary>"Contour #32, Fatum #33, …": where the powers are in <paramref name="list"/>.</summary>
+        /// <summary>"Contour #31, Fatum #32, …" (2.5.1 list: 31 entries before Bopl²): where the powers are in <paramref name="list"/>.</summary>
         private static string Positions(NamedSpriteList list)
         {
             var names = EntryNames(list);
@@ -404,7 +404,9 @@ namespace Bopl2.Registry
             if (def.Icon == null) def.Icon = Fx.IconFactory.Build(def.IconResource ?? def.Id, nativeTemplate);
             if (def.Icon == null) throw new InvalidOperationException("no icon for " + def.Id);
             if (def.Template != null) return;
-            var go = new GameObject("Bopl2_" + def.Id);
+            // Named exactly like its list entry: the online host finds an ability's index by the name of the player's
+            // ability object (NamedSpriteList.IndexOf(name)). "Bopl2_Contour" would not be found (index -1, sent as 255).
+            var go = new GameObject(def.Id);
             try
             {
                 go.SetActive(false); // instances are activated by the game when cast

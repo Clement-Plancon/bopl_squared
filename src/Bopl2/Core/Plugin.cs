@@ -49,7 +49,11 @@ namespace Bopl2
                 {
                     bool critical = Array.IndexOf(CriticalPatches, t) >= 0;
                     if (critical) Healthy = false;
-                    Log.LogError($"Bopl²: hook {t.Name} could not be installed{(critical ? " (critical)" : "")}: {e.Message}");
+                    // HarmonyX wraps the cause (e.g. "IL Compile Error"): the innermost message names it.
+                    var inner = e;
+                    while (inner.InnerException != null) inner = inner.InnerException;
+                    Log.LogError($"Bopl²: hook {t.Name} could not be installed{(critical ? " (critical)" : "")}: {e.Message}" +
+                                 (inner != e ? $" ({inner.GetType().Name}: {inner.Message})" : ""));
                 }
             }
             bool typesLoad = Registry.PowerRegistry.CheckPowerTypes();
