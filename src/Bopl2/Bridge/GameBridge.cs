@@ -63,29 +63,85 @@ namespace Bopl2.Bridge
         /// </summary>
         public static bool TryForm(SlimeController s, out Vec2 position, out Vec2 velocity)
         {
+            return ResolveForm(s, out position, out velocity, out _);
+        }
+
+        /// <summary>
+        /// The live form of a body in an ability, chosen by <see cref="FormRule"/>: its position, its velocity and
+        /// the collision through which the game kills it all come from the same object. <paramref name="collision"/>
+        /// is null when that object has none (the form is then reported invulnerable, never claimed killed).
+        /// </summary>
+        private static bool ResolveForm(SlimeController s, out Vec2 position, out Vec2 velocity, out PlayerCollision collision)
+        {
             position = Vec2.zero;
             velocity = Vec2.zero;
+            collision = null;
             try
             {
                 var pc = s.GetActivePlayerCollision();
-                if (pc != null && !pc.IsDestroyed && pc.gameObject.activeInHierarchy && pc.body != null && pc.body != s.body)
+                bool live = pc != null && !pc.IsDestroyed && pc.gameObject.activeInHierarchy && pc.body != null;
+                bool own = live && pc.body == s.body;
+                FixTransform ft = null;
+                PlayerCollision formCollision = null;
+                if (!live || own) FindAbilityForm(s, out ft, out formCollision);
+                var verdict = FormRule.Decide(live, own, ft != null, formCollision != null);
+                switch (verdict.Source)
                 {
-                    position = pc.body.position;
-                    velocity = pc.body.Velocity;
-                    return true;
-                }
-                var list = s.abilities;
-                for (int i = 0; list != null && i < list.Count; i++)
-                {
-                    var a = list[i];
-                    if (a == null || a.IsDestroyed || !a.gameObject.activeInHierarchy) continue;
-                    if (a.GetComponent<IAbilityComponent>() == null) continue;
-                    var ft = a.GetComponent<FixTransform>();
-                    if (ft != null) { position = ft.position; return true; }
+                    case FormSource.ActiveCollision:
+                        position = pc.body.position;
+                        velocity = pc.body.Velocity;
+                        collision = pc;
+                        return true;
+                    case FormSource.AbilityObject:
+                        position = ft.position;
+                        collision = verdict.Killable ? formCollision : null;
+                        return true;
                 }
             }
             catch { }
             return false;
+        }
+
+        /// <summary>The first active ability object of a body (with an IAbilityComponent and a FixTransform), and
+        /// the collision it carries (its <c>Ability.playerCol</c>, else its own PlayerCollision component).</summary>
+        private static void FindAbilityForm(SlimeController s, out FixTransform ft, out PlayerCollision collision)
+        {
+            ft = null;
+            collision = null;
+            var list = s.abilities;
+            for (int i = 0; list != null && i < list.Count; i++)
+            {
+                var a = list[i];
+                if (a == null || a.IsDestroyed || !a.gameObject.activeInHierarchy) continue;
+                if (a.GetComponent<IAbilityComponent>() == null) continue;
+                var t = a.GetComponent<FixTransform>();
+                if (t == null) continue;
+                ft = t;
+                PlayerCollision c = a is Ability ab ? ab.playerCol : null;
+                if (c == null || c.IsDestroyed) c = a.GetComponent<PlayerCollision>();
+                if (c != null && !c.IsDestroyed) collision = c;
+                return;
+            }
+        }
+
+        /// <summary>
+        /// The collision through which the game kills this body right now, the one whose protection counts: the
+        /// active collision while the body is active, the form's (see <see cref="ResolveForm"/>) inside an ability.
+        /// Null if no kill can reach the body.
+        /// </summary>
+        public static PlayerCollision KillCollision(SlimeController s)
+        {
+            if (s == null || s.IsDestroyed) return null;
+            try
+            {
+                if (IsActive(s))
+                {
+                    var pc = s.GetActivePlayerCollision();
+                    return pc != null && !pc.IsDestroyed ? pc : null;
+                }
+                return ResolveForm(s, out _, out _, out var c) ? c : null;
+            }
+            catch { return null; }
         }
 
         /// <summary>Position of a present body for drawing: the form's while in an ability.</summary>
@@ -123,11 +179,10 @@ namespace Bopl2.Bridge
         /// <summary>Kills one slime body. Returns true if the game accepted the kill.</summary>
         public static bool Kill(SlimeController s, int killerId, int causeOfDeath)
         {
-            if (s == null || s.IsDestroyed) return false;
+            var pc = KillCollision(s);
+            if (pc == null) return false;
             try
             {
-                var pc = s.GetActivePlayerCollision();
-                if (pc == null || pc.IsDestroyed) return false;
                 return pc.killPlayer(killerId, true, false, (CauseOfDeath)causeOfDeath);
             }
             catch (Exception e) { Plugin.Log.LogWarning("Bopl² kill failed: " + e.Message); return false; }
@@ -252,8 +307,9 @@ namespace Bopl2.Bridge
                         v.GroundSpeed = FV2.Dot(fwd, tangent) >= F.Zero ? speed : -speed;
                     }
                 }
-                var pc = s.GetActivePlayerCollision();
-                v.Invulnerable = pc != null && !pc.IsDestroyed && pc.IsInvulnerable;
+                // Protected, or out of reach of any kill: either way no power may claim (or retry) a kill on it.
+                var pc = KillCollision(s);
+                v.Invulnerable = FormRule.ReportInvulnerable(pc != null, pc != null && pc.IsInvulnerable);
                 ReadGravity(s, ref v);
                 return true;
             }

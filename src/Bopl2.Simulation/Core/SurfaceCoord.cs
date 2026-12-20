@@ -36,6 +36,19 @@ namespace Bopl2.Sim
             return (b - a).NormalizedOr(FV2.Right);
         }
 
+        /// <summary>
+        /// The arc length, on an outline now <paramref name="toPerimeter"/> long, of the point that was at
+        /// <paramref name="arc"/> when the outline was <paramref name="fromPerimeter"/> long: the same fraction of
+        /// the loop. A platform that grows or shrinks (scale rays, a level's own animation) keeps a grounded body at
+        /// its fraction of the loop, so a point remembered on the outline must do the same. Exactly
+        /// <paramref name="arc"/> while the perimeter is unchanged (or unknown).
+        /// </summary>
+        public static F Rescale(F arc, F fromPerimeter, F toPerimeter)
+        {
+            if (fromPerimeter <= F.Zero || toPerimeter <= F.Zero || fromPerimeter == toPerimeter) return arc;
+            return Wrap(Wrap(arc, fromPerimeter) * toPerimeter / fromPerimeter, toPerimeter);
+        }
+
         /// <summary>An arc length (any value, wrapped around the loop) to the game's fraction in [0, 1).</summary>
         public static F ToFraction(F arc, F perimeter)
         {

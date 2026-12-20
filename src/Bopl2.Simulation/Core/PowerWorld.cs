@@ -15,10 +15,12 @@ namespace Bopl2.Sim
     ///
     /// Order of operations inside one game simulation tick:
     ///   1. the game steps its own objects; ability presses reach <see cref="Cast"/> from inside that step;
-    ///   2. right after the game's tick, <see cref="Step"/> advances every effect in creation order, reading and
-    ///      writing the game only through <see cref="IGameView"/>;
-    ///   3. every effect alive before step 2 gets <see cref="Effect.LateStep"/>, on the end-of-tick state;
-    ///   4. effects created during step 2 join the list at the end of the tick (stable order).
+    ///   2. right after the game's tick, every live effect gets <see cref="Effect.EarlyStep"/> on the state the game
+    ///      left, before any power moves anyone;
+    ///   3. <see cref="Step"/> then advances every effect in creation order, reading and writing the game only
+    ///      through <see cref="IGameView"/>;
+    ///   4. every effect alive before step 3 gets <see cref="Effect.LateStep"/>, on the end-of-tick state;
+    ///   5. effects created during step 3 join the list at the end of the tick (stable order).
     /// Nothing here depends on frame rate, wall-clock time, floating point, hash ordering or Unity, so every
     /// client of a lockstep match computes bit-identical results.
     /// </summary>
@@ -162,6 +164,12 @@ namespace Bopl2.Sim
             stepping = true;
             try
             {
+                for (int i = 0; i < effects.Count; i++)
+                {
+                    var e = effects[i];
+                    if (!e.Ended) e.EarlyStep(this, dt);
+                }
+                if (staleSnapshot) { staleSnapshot = false; InvalidateSlimes(); }
                 for (int i = 0; i < effects.Count; i++)
                 {
                     var e = effects[i];

@@ -88,16 +88,21 @@ namespace Bopl2.Sim
             /// <summary>How far along the aim the platform to vitrify can be.</summary>
             public static readonly F Reach = F.FromInt(14);
             /// <summary>
-            /// A slime's true terminal fall speed is <c>maxFall - a</c> (the fixed point of the game's per-tick
-            /// gravity and drag). An impact shatters above this multiple of it, so a fall, however high, is always
-            /// safe: only boosted impacts (thrown, launched, dashed, rammed) break the glass.
+            /// An impact shatters above this multiple of the slime's natural impact against that surface
+            /// (GlassPane.NaturalImpact: its true terminal fall <c>maxFall - a</c> onto a top, its jump into a
+            /// ceiling, its top speed or a wall jump into a side, the matching mix on a corner), so no move of its
+            /// own ever breaks the glass, however high the fall: only boosted impacts (thrown, launched, dashed,
+            /// rammed) do.
             /// </summary>
             public static readonly F ShatterFactor = F.Milli(1180);
-            /// <summary>Impacts above this multiple of the terminal fall speed crack the glass (a warning).</summary>
+            /// <summary>Impacts above this multiple of the natural impact crack the glass (a warning).</summary>
             public static readonly F CrackFactor = F.Milli(1040);
             /// <summary>Lower bound of the shatter speed whatever the slime's gravity settings.</summary>
             public static readonly F ShatterFloor = F.FromInt(20);
             public static readonly F FizzleCooldown = F.One;
+            /// <summary>PlayerPhysics defaults (maxSpeed, jumpStrength), for a body whose own values could not be read.</summary>
+            public static readonly F NativeTopSpeed = F.FromInt(19);
+            public static readonly F NativeJump = F.FromInt(30);
             public const int MaxTracked = 32;
         }
     }

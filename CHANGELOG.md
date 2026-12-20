@@ -3,6 +3,45 @@
 Toutes les versions de Bopl² sont listées ici. Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 numérotation [SemVer](https://semver.org/lang/fr/).
 
+## [1.0.1] — 2026-12-20
+
+Corrections issues de la revue adverse de la 1.0.0. Aucun concept, aucune direction artistique ni aucun équilibrage
+ne change. Chaque correction a son test de non-régression (`tests/Bopl2.Simulation.Tests/RegressionTests.cs`).
+
+### Corrigé
+- **Plateformes qui changent de taille** (rayons de croissance, animations de niveau) : le jeu garde un corps posé
+  à sa fraction du contour, mais les cercles de Soleil, les fantômes de Fatum et le point d'impact de Contour
+  gardaient leur abscisse curviligne. Ils glissaient donc : un slime immobile pouvait être pris par Soleil, ou
+  échapper au glas de Fatum. Ils gardent désormais leur fraction du contour (`SurfaceCoord.Rescale`).
+- **Verre et l'ordre de lancement** : un corps qui s'écrasait sur la vitre au moment où un autre pouvoir le
+  projetait (front de Contour) éclatait ou survivait selon le pouvoir lancé en premier. Les atterrissages sont
+  maintenant jugés dans une passe `Effect.EarlyStep`, sur l'état laissé par le jeu, avant que les pouvoirs ne
+  déplacent qui que ce soit. Un front de Contour ne projette plus un corps qui vient d'éclater dans le même *tick*.
+- **Mort d'un corps dans une forme native** : une forme localisée par son objet de capacité était vue comme
+  vulnérable, mais la mort passait par la collision active, absente ou appartenant au contrôleur éteint. La mort
+  échouait : Fatum comptait une fuite, Soleil réessayait à chaque *tick*, Verre n'affichait qu'une fissure.
+  Position, mort et protection viennent maintenant du même objet (`FormRule`) ; une forme qu'aucune mort ne peut
+  atteindre est rapportée invulnérable.
+- **Traînée d'alerte de Verre** : elle comparait la vitesse au seul seuil d'un dessus, alors que le seuil dépend
+  de la surface. Une chute terminale avec dérive, un saut en courant ou un saut mural l'affichaient sans jamais
+  pouvoir briser le verre. Elle marque désormais exactement les vitesses qui peuvent briser contre une surface
+  (présentation seulement).
+
+### Technique
+- Les vitesses par défaut de `PlayerPhysics` utilisées par Verre (19 et 30 u/s) sont dans `Tuning.Verre`, et les
+  commentaires des facteurs de bris décrivent la règle réelle.
+- `tools/ApiSurface` a son fichier de verrouillage des paquets : lancer l'outil ne laisse plus de fichier non suivi
+  qui bloquerait `build.sh`.
+
+### Toujours non corrigé (connu)
+- Sur les coins arrondis et les surfaces inclinées, le seuil de bris de Verre (≈ 45–50 u/s) dépasse la vitesse
+  maximale d'une bille Carambole (45 u/s) : ce combo n'y tue pas. Le corriger change l'équilibrage, à décider après
+  les tests en jeu.
+- La bille Carambole s'arrête (cooldown lancé) si son lanceur disparaît un seul *tick* entre deux formes natives ;
+  à confirmer en jeu avant d'y toucher.
+- Fatum prédit une forme native qui roule au sol comme si elle était en l'air, et son fantôme dépasse un peu la
+  cible dans les virages arrondis (≈ 1,2 u sur un quart de tour).
+
 ## [1.0.0] — 2026-12-20
 
 Première version.

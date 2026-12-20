@@ -48,6 +48,14 @@ namespace Bopl2.Sim
         /// <summary>True if a new press of the same ability slot must be routed to this effect.</summary>
         public virtual bool AcceptsRecast => false;
 
+        /// <summary>
+        /// Called once per tick before any effect steps (effects created during this tick's step excepted), on the
+        /// slime snapshot exactly as the game's own tick left it: the place to judge what the game's physics did
+        /// (a landing), so the verdict does not depend on whether another power, stepping earlier, already moved
+        /// the body this tick. <see cref="Age"/> is not yet advanced: it becomes <c>Age + dt</c> for the step.
+        /// </summary>
+        public virtual void EarlyStep(PowerWorld world, F dt) { }
+
         /// <summary>Called once per simulation tick while not ended.</summary>
         public abstract void Step(PowerWorld world, F dt);
 

@@ -1,6 +1,6 @@
 # Bopl² — Document de game design
 
-> **Version 1.0.0.** Ce document décrit les cinq pouvoirs **tels qu'ils sont implémentés**. Les sources de vérité sont
+> **Version 1.0.1.** Ce document décrit les cinq pouvoirs **tels qu'ils sont implémentés**. Les sources de vérité sont
 > `src/Bopl2.Simulation/Core/Tuning.cs` (toutes les constantes de gameplay) et `src/Bopl2.Simulation/Powers/*.cs`
 > (toutes les règles). Si ce document et le code divergent, le code fait foi.
 >
@@ -993,8 +993,8 @@ Repères de transfert, choc de face sur une cible immobile, selon la normale :
 - **En cours** : un voile cyan translucide, deux reflets diagonaux qui glissent lentement et un contour cristallin
   qui scintille.
 - **Anticipation (avertissement)** : tout corps qui n'est pas posé sur la vitre (en l'air, ou sur une autre
-  plateforme) et qui est **assez rapide pour briser un dessus de verre** (le plus bas des seuils) porte une traînée
-  scintillante blanche et cyan. Un atterrissage proche du seuil laisse une **fissure** : une étoile de fissures
+  plateforme) et qui est **assez rapide pour briser le verre contre au moins une surface** (dessus, mur ou plafond)
+  porte une traînée scintillante blanche et cyan. Un atterrissage proche du seuil laisse une **fissure** : une étoile de fissures
   dessinée au point de contact, qui reste jusqu'à la fin, avec un craquement sec.
 - **Impact** : un contact sans danger fait une petite onde et un « tink ». En cas de **bris**, le slime éclate en
   éclats triangulaires de sa couleur, avec des éclats de verre clairs projetés le long de la surface, un éclair cyan
@@ -1046,9 +1046,12 @@ Repères de transfert, choc de face sur une cible immobile, selon la normale :
      le jeu refuse la mort, le contact s'affiche comme une fissure (l'impact dépasse alors forcément le seuil de
      fissure).
 5. **Avertissement.** À la fin de chaque tick, la vitre repère les corps qui ne sont pas posés sur elle (ou qu'un
-   pouvoir vient d'en décoller) et dont la vitesse totale, vitesse écrite par un pouvoir comprise, atteint leur seuil
-   de bris sur un dessus (le plus bas des seuils avec les valeurs de repli). Cette liste ne sert qu'à afficher la
-   traînée d'alerte : un corps qui la porte peut ne pas briser un mur ou un plafond.
+   pouvoir vient d'en décoller) et dont la vitesse, vitesse écrite par un pouvoir comprise, pourrait les briser contre
+   au moins une surface : hors de 1,18 fois la boîte de leurs vitesses naturelles (vers le bas au-delà de la chute
+   terminale, de côté au-delà de la course ou du saut mural, vers le haut au-delà du saut) et au-dessus du plancher.
+   Une chute terminale avec pleine dérive, un saut en courant ou un saut mural ne la portent jamais. Cette liste ne
+   sert qu'à afficher la traînée d'alerte : un corps qui la porte ne brise que contre une surface qu'il frappe
+   assez fort.
 6. **Fin.** La vitre redevient pierre après 6 s. Si la plateforme disparaît, la vitre disparaît avec elle.
 
 #### Conditions d'activation

@@ -57,8 +57,9 @@ namespace Bopl2.Sim.Powers
 
         /// <summary>Platform (handle) the ripple runs on.</summary>
         public readonly int Platform;
-        /// <summary>Arc length of the slam point.</summary>
-        public readonly F Origin;
+        /// <summary>Arc length of the slam point on the outline as it is now. If the platform changes size, the
+        /// slam point keeps its fraction of the loop, as the bodies standing on it do.</summary>
+        public F Origin => SurfaceCoord.Rescale(origin, originPerimeter, Perimeter);
         /// <summary>Distance travelled by each front since the slam.</summary>
         public F Travel { get; private set; }
         public F Perimeter { get; private set; }
@@ -67,6 +68,7 @@ namespace Bopl2.Sim.Powers
         public FV2 ForwardPoint { get; private set; }
         public FV2 BackwardPoint { get; private set; }
 
+        private readonly F origin, originPerimeter;   // the slam point, on the outline as it was at the slam
         private readonly List<int> hitForward = new List<int>(8);
         private readonly List<int> hitBackward = new List<int>(8);
         private readonly List<int> hitCrest = new List<int>(8);
@@ -76,7 +78,8 @@ namespace Bopl2.Sim.Powers
         public ContourWave(int platform, F origin, F perimeter)
         {
             Platform = platform;
-            Origin = origin;
+            this.origin = origin;
+            originPerimeter = perimeter;
             Perimeter = perimeter;
         }
 
@@ -118,6 +121,7 @@ namespace Bopl2.Sim.Powers
                 var s = slimes[i];
                 if (!s.Grounded || s.GroundHandle != Platform) continue;
                 if (s.PlayerId == OwnerId) continue; // your own ripple never moves you (or your clones)
+                if (world.WasKilledThisTick(s.Handle)) continue; // shattered on its landing this tick
                 F d = SignedOffset(s.GroundParam, Origin, Perimeter);
                 if (d >= F.Zero && d > from - w && d <= to + w && !hitForward.Contains(s.Handle))
                 {
@@ -178,6 +182,7 @@ namespace Bopl2.Sim.Powers
             {
                 var s = slimes[i];
                 if (!s.Grounded || s.GroundHandle != Platform || hitCrest.Contains(s.Handle)) continue;
+                if (world.WasKilledThisTick(s.Handle)) continue;
                 F d = SignedOffset(s.GroundParam, antipode, Perimeter);
                 if (F.Abs(d) > Tuning.Contour.CrestHalfWidth + Tuning.Contour.FrontHalfWidth) continue;
                 // The crest throws everyone, the caster included: the far side of your own ripple is a launch pad.

@@ -13,4 +13,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Bopl2.Simulation\Bopl2.Simulation.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Unity-free rules of the plugin's bridge, compiled here so they are tested without the game. -->
+    <Compile Include="..\..\src\Bopl2\Bridge\FormRule.cs" Link="Linked\FormRule.cs" />
+  </ItemGroup>
 </Project>

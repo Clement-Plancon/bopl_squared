@@ -96,6 +96,22 @@ namespace Bopl2.Simulation.Tests
             return p;
         }
 
+        /// <summary>
+        /// Resizes a platform about its centre, as scale rays and level animations do. Like the game
+        /// (PlayerPhysics.LocalPlatformPos, re-applied every tick), every body standing on it keeps its fraction of
+        /// the loop, so it moves with the surface under it.
+        /// </summary>
+        public void ScalePlatform(Platform p, F factor)
+        {
+            var standing = new List<(Slime s, F fraction)>();
+            foreach (var s in SlimeList)
+                if (s.Alive && s.Grounded && s.Ground == p.Handle) standing.Add((s, NativeLocalFromPos(p.Handle, s.Pos)));
+            F centre = (p.X0 + p.X1) / 2, half = (p.X1 - p.X0) / 2 * factor;
+            p.X0 = centre - half;
+            p.X1 = centre + half;
+            foreach (var (s, fraction) in standing) s.Pos = new FV2(NativePosFromLocal(p.Handle, fraction).X, s.Pos.Y);
+        }
+
         /// <summary>Advances the fake world by one tick (simple ballistic motion), then the simulation core.</summary>
         public void StepGame(PowerWorld world)
         {

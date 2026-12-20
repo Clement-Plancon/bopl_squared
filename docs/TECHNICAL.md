@@ -1,7 +1,7 @@
 # Bopl² — Documentation technique
 
 Ce document décrit l'environnement, l'architecture, les points d'accroche dans le jeu, les règles de déterminisme,
-le pipeline de build et l'état réel des tests de Bopl² 1.0.0.
+le pipeline de build et l'état réel des tests de Bopl² 1.0.1.
 
 ## 1. Environnement cible
 
@@ -89,11 +89,14 @@ simulation. Le projet de tests compile ce même cœur contre un faux jeu.
 3. La logique du pouvoir crée un `Effect` ou rate (« fizzle »). Le résultat `CastResult` dit au jeu s'il doit
    lancer le cooldown maintenant (`Cooldown`) ou non (`NoCooldown` : la simulation le lancera elle-même plus tard,
    via `IGameView.StartCooldown`, ou fixera un petit cooldown de remboursement via `SetCooldownRemaining`).
-4. À chaque *tick*, après celui du jeu, `PowerWorld.Step` relit l'état des slimes (`SlimeView`), puis avance les
-   effets dans leur ordre de création. Ils agissent par `IGameView` (tuer, via le chemin de mort natif) et par
+4. À chaque *tick*, après celui du jeu, `PowerWorld.Step` relit l'état des slimes (`SlimeView`). Une première
+   passe, `Effect.EarlyStep`, juge ce que la physique du jeu vient de faire, avant qu'un pouvoir ne déplace qui que
+   ce soit : Verre y juge les atterrissages sur la vitre, si bien qu'un corps qu'un autre pouvoir projette dans le
+   même *tick* (front de Contour, bille) est jugé quel que soit l'ordre de lancement. `PowerWorld.Step` avance
+   ensuite les effets dans leur ordre de création. Ils agissent par `IGameView` (tuer, via le chemin de mort natif) et par
    `PowerWorld` (lancer un slime, fixer sa vitesse au sol) : le monde retient chaque vitesse écrite pendant le
    *tick*, et l'instantané est relu avant l'effet suivant.
-5. Une seconde passe, `Effect.LateStep`, donne à chaque effet l'état de fin de *tick* (vitesses écrites comprises) :
+5. Une dernière passe, `Effect.LateStep`, donne à chaque effet l'état de fin de *tick* (vitesses écrites comprises) :
    Verre y mémorise les vitesses avant atterrissage, si bien qu'une règle ne dépend jamais de l'ordre dans lequel
    les effets ont été créés.
 6. Un effet se termine une seule fois (`Effect.End`, raison `Expired`, `Resolved`, `Cancelled` ou `Reset`).
@@ -140,7 +143,9 @@ seule fois et Bopl² reste absent pour la session (pas d'ensemble partiel, pas d
 [0, 1). La simulation parle en **abscisse curviligne** (unités du monde, dans [0, périmètre)), pour que vitesses,
 largeurs et distances le long du contour ne dépendent pas de la taille de la plateforme. La conversion est faite à
 un seul endroit, `SurfaceCoord` (simulation, utilisée par le pont et par le faux jeu des tests), et en flottants
-dans `FxGeometry` pour la présentation. Le domaine natif a été établi en lisant des plugins publiés qui
+dans `FxGeometry` pour la présentation. Une plateforme qui change de taille (rayons de croissance, animation de
+niveau) garde chaque corps posé à sa fraction du contour : les points mémorisés sur un contour (cercles de Soleil,
+fantômes de Fatum, point d'impact de Contour) font de même (`SurfaceCoord.Rescale`). Le domaine natif a été établi en lisant des plugins publiés qui
 réimplémentent ou utilisent ces fonctions (MagicPen, VioletFlame, MapMaker, ConfigAll, BoplPossession, DarkMagic,
 CrocAbilities) ; il reste à confirmer en jeu.
 
@@ -150,6 +155,10 @@ CrocAbilities) ; il reste à confirmer en jeu.
 `PlayerBody`, sinon du `FixTransform` de la capacité active), avec `SlimeView.InAbility`, et seulement tant que
 cette forme existe : un corps désactivé sans forme vivante (mort, en attente de résurrection) n'est pas vu. Les pouvoirs peuvent
 donc le voir et le tuer (Soleil, Fatum, Verre), mais n'écrivent jamais sa vitesse : la forme appartient au jeu.
+La position de la forme, la collision par laquelle le jeu la tue et la protection qui compte viennent toujours du
+même objet (`FormRule`, règle sans Unity testée unitairement) : la collision active si elle a un corps à elle,
+sinon l'objet de capacité et sa propre `PlayerCollision`. Une forme qu'aucune mort ne peut atteindre est rapportée
+invulnérable : aucun pouvoir ne revendique ni ne retente alors une mort que le jeu refuserait.
 Carambole est suspendue (sans perdre de charge) tant que son lanceur est dans une forme. Les écritures de cooldown
 atteignent tout corps qui existe encore, même désactivé.
 
@@ -258,7 +267,7 @@ qui ajoute des capacités).
    assets versionnés.
 3. Restaure les paquets en mode verrouillé, lance les tests de la simulation.
 4. Compile le plugin, contre les stubs ou contre le jeu (`BOPL_GAME_DIR`).
-5. Assemble `dist/stage` puis produit `dist/Bopl2-1.0.0.zip` avec `tools/package.py`, qui écrit un ZIP
+5. Assemble `dist/stage` puis produit `dist/Bopl2-1.0.1.zip` avec `tools/package.py`, qui écrit un ZIP
    déterministe (entrées triées, horodatages fixes). Le `README.md` du paquet reçoit des liens absolus vers le
    dépôt, figés sur le commit du build, pour qu'ils fonctionnent sur la page Thunderstore.
 
@@ -280,7 +289,7 @@ Il faut distinguer trois niveaux de vérification :
 
 | Niveau | Statut | Détail |
 |---|---|---|
-| Tests unitaires de la simulation | **exécutés, tous verts** | `tests/Bopl2.Simulation.Tests` : le vrai code des pouvoirs contre un faux jeu qui reproduit la gravité et la traînée natives, l'atterrissage et les plateformes. Ces tests couvrent le fonctionnement normal, les cas limites (morts, invulnérabilité, plateformes mobiles, corps qui apparaissent), les interactions entre pouvoirs (par exemple le regard de Soleil qui suspend Fatum) et le déterminisme (deux mondes identiques donnent des événements identiques). |
+| Tests unitaires de la simulation | **exécutés, tous verts** | `tests/Bopl2.Simulation.Tests` : le vrai code des pouvoirs contre un faux jeu qui reproduit la gravité et la traînée natives, l'atterrissage et les plateformes. Ces tests couvrent le fonctionnement normal, les cas limites (morts, invulnérabilité, plateformes mobiles, corps qui apparaissent), les interactions entre pouvoirs (par exemple le regard de Soleil qui suspend Fatum) et le déterminisme (deux mondes identiques donnent des événements identiques). `RegressionTests.cs` contient un test de non-régression par correction de la 1.0.1 ; chacun échoue si l'on retire sa correction (vérifié en annulant chaque correction une à une). La règle de forme du pont (`src/Bopl2/Bridge/FormRule.cs`, sans Unity) est compilée dans le projet de tests et testée de la même façon ; le reste du pont ne peut s'exécuter que dans le jeu. |
 | Compilation du plugin | **exécutée** | contre les stubs de signatures du jeu, ce qui valide les noms et les signatures de l'API utilisée, pas son comportement |
 | Relecture statique | **exécutée** | relectures adversariales du déterminisme, des cas limites, de l'intégration et de la sécurité |
 | Tests en jeu | **NON exécutés** | l'environnement de développement de cette version n'avait pas accès au jeu. Rien n'a été lancé dans Bopl Battle, ni en local ni en ligne. |
@@ -296,7 +305,7 @@ Ce que seuls des tests en jeu pourront confirmer :
 - la synchronisation en ligne réelle entre deux machines.
 
 **Liste de contrôle avant publication**, à dérouler dans le jeu :
-1. Compiler contre le jeu (`BOPL_GAME_DIR`) et vérifier le journal : « Bopl² 1.0.0 loaded: 5 powers, 5 hooks »
+1. Compiler contre le jeu (`BOPL_GAME_DIR`) et vérifier le journal : « Bopl² 1.0.1 loaded: 5 powers, 5 hooks »
    (cinq classes de patch).
 2. Vérifier la coordonnée de contour : lancer Contour sur une petite et une grande plateforme ; les deux fronts
    doivent suivre le bord, se rejoindre à l'opposé du point d'impact et soulever les slimes qu'ils croisent.

@@ -57,7 +57,8 @@ Les interactions de Bopl² viennent presque toutes de sept mécanismes communs.
    `FatumMark` suspend son compte à rebours. C'est la seule dépendance *explicite* entre deux pouvoirs.
 3. **Ancrages de surface** (`SurfaceAnchor`). Le fantôme de Fatum (cible au sol ou atterrissage prévu) et le cercle
    de craie de Soleil (corps au sol) sont fixés au contour de la plateforme par une abscisse curviligne et une
-   hauteur. Une plateforme qui rebondit, tourne ou est poussée les emporte avec elle : seul compte le mouvement
+   hauteur. Une plateforme qui rebondit, tourne ou est poussée les emporte avec elle, et une plateforme qui change de
+   taille les garde à leur fraction du contour, comme les corps posés dessus : seul compte le mouvement
    **relatif au sol**. L'onde de Contour vit dans la même coordonnée, et la vitre de Verre suit le *handle* de sa
    plateforme.
 4. **Instantanés.** Fatum calcule les fantômes **une seule fois, au lancer**, à partir de la vitesse et de la
@@ -608,7 +609,8 @@ disparaître temporairement, et un trou noir peut en avaler (commentaire de `Con
 
 **Par pouvoir :**
 - **Contour** : l'onde vit en abscisse curviligne et suit donc les rebonds, les poussées et les rotations. Le
-  périmètre est relu à chaque tick, ce qui couvre aussi un redimensionnement. Si la plateforme n'existe plus pour
+  périmètre est relu à chaque tick et le point d'impact garde sa fraction du contour, ce qui couvre aussi un
+  redimensionnement. Si la plateforme n'existe plus pour
   le pont, l'onde se termine (test `Ripple_ends_when_its_platform_disappears`). Une plateforme *cachée* sans être
   détruite pourrait rester « vivante » pour le pont, qui ne teste que `IsDestroyed` † : l'onde courrait alors sur un
   contour vide, sans projeter personne.
@@ -777,7 +779,8 @@ Le tableau suivant confronte les combos cités par les juges dans leurs justific
 
 1. **Corps dans une forme de capacité** (Dash, Roll, Rock, Drill, Meteor ; et Beam s'il change le corps simulé) :
    sont-ils bien détectés par `GameBridge.IsInAbilityForm` (`isInAbility`, contrôleur éteint), et leur forme bien
-   localisée par `GameBridge.TryForm` (`GetActivePlayerCollision`, sinon objet de capacité actif) ? De la réponse
+   localisée par `GameBridge.TryForm` (`GetActivePlayerCollision`, sinon objet de capacité actif), et tuée par la
+   collision du même objet (`FormRule`) ? De la réponse
    dépendent la suspension de la bille et l'immunité des formes aux chocs de Carambole, Contour, Soleil et Fatum
    contre les transformations, et le jugement de Verre à la sortie d'une forme.
 2. **Vitesses natives** de Dash, Roll, Meteor, Macho throw, Gust, Push, des explosions et du Spike, comparées aux
