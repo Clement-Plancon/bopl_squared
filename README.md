@@ -3,7 +3,7 @@
 **Cinq nouveaux pouvoirs pour Bopl Battle, entièrement originaux, avec leurs propres icônes, effets et sons.**
 *Five new, fully original abilities for Bopl Battle, with their own icons, effects and sounds.* — [English below](#english)
 
-Version 1.0.1 · BepInEx 5 · compatible avec le jeu en ligne (tous les joueurs doivent avoir Bopl²) · licence MIT
+Version 1.0.2 · BepInEx 5 · compatible avec le jeu en ligne (tous les joueurs doivent avoir Bopl²) · licence MIT
 
 ---
 
@@ -26,11 +26,16 @@ craie… La matrice complète est dans [`docs/SYNERGY_MATRIX.md`](docs/SYNERGY_M
 ### Installation
 
 - **Thunderstore Mod Manager / r2modman** : installez *Bopl2*. Pour une version locale : *Settings → Import local
-  mod*, puis choisissez `Bopl2-1.0.1.zip`.
+  mod*, puis choisissez `Bopl2-1.0.2.zip`.
 - **Manuellement** : installez BepInExPack 5.4.2305, puis copiez le dossier `plugins/Bopl2/` du ZIP dans
   `Bopl Battle/BepInEx/plugins/`.
 
 Les cinq pouvoirs apparaissent ensuite dans la sélection des capacités, au même titre que les pouvoirs natifs.
+
+Pour vérifier l'installation, ouvrez `BepInEx/LogOutput.log` après être passé par la sélection des personnages :
+il doit contenir `Bopl²: added 5 powers to the ability list 'AbilityIcons'`, suivi des index des cinq pouvoirs.
+Chaque étape de l'enregistrement y est notée une fois (lignes `Bopl² registration: …`). Bopl² ne dépend pas du
+réglage `HideManagerGameObject` de `BepInEx.cfg`.
 
 ### Réglages (`BepInEx/config/com.bopl2.powers.cfg`)
 
@@ -57,7 +62,7 @@ dans ce dépôt, et tous les assets (icônes, textures, sons) sont générés pa
 ./build.sh
 ```
 
-Ce script génère les assets, lance les tests et compile le plugin, puis produit `dist/Bopl2-1.0.1.zip` (voir
+Ce script génère les assets, lance les tests et compile le plugin, puis produit `dist/Bopl2-1.0.2.zip` (voir
 [`docs/TECHNICAL.md`](docs/TECHNICAL.md)). Il faut un clone git du dépôt (pas une archive des sources), git, le .NET SDK 8+ et Python 3 avec numpy et
 pillow.
 
@@ -89,11 +94,16 @@ liste de contrôle à dérouler en jeu est dans `docs/TECHNICAL.md`, section 9.
 ### Install
 
 - **Thunderstore Mod Manager / r2modman**: install *Bopl2*. For a local build, use *Settings → Import local mod*
-  and choose `Bopl2-1.0.1.zip`.
+  and choose `Bopl2-1.0.2.zip`.
 - **Manual**: install BepInExPack 5.4.2305, then copy `plugins/Bopl2/` from the ZIP into
   `Bopl Battle/BepInEx/plugins/`.
 
 All players of an online match need the same version of Bopl².
+
+To check the install, open `BepInEx/LogOutput.log` after visiting character select: it must contain
+`Bopl²: added 5 powers to the ability list 'AbilityIcons'` followed by the five powers' indices. Every registration
+step is logged once (`Bopl² registration: …` lines). Bopl² does not depend on `HideManagerGameObject` in
+`BepInEx.cfg`.
 
 ### Settings
 

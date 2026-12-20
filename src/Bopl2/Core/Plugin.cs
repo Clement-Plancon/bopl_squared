@@ -2,6 +2,7 @@ using System;
 using BepInEx;
 using BepInEx.Logging;
 using HarmonyLib;
+using UnityEngine;
 
 namespace Bopl2
 {
@@ -14,7 +15,7 @@ namespace Bopl2
     {
         public const string Guid = "com.bopl2.powers";
         public const string Name = "Bopl²";
-        public const string Version = "1.0.1";
+        public const string Version = "1.0.2";
 
         internal static ManualLogSource Log;
         internal static Plugin Instance;
@@ -55,24 +56,22 @@ namespace Bopl2
                 Log.LogInfo($"{Name} {Version} loaded: {Registry.PowerRegistry.Definitions.Count} powers, {ok} hooks.");
             else
                 Log.LogError($"{Name} {Version}: a critical hook is missing (game update?). Bopl² powers are disabled.");
-        }
 
-        private void Update()
-        {
-            if (!Healthy) return;
-            Registry.PowerRegistry.TickInjection();
-            Dev.DevTools.Tick();
-        }
-
-        private void LateUpdate()
-        {
-            if (!Healthy) return;
-            Fx.FxDirector.Tick();
+            // Per-frame work runs on a hidden object of Bopl²'s own, not on this component: since Bopl Battle 2.4.3
+            // the game destroys BepInEx's manager object (and this plugin with it) unless BepInEx.cfg sets
+            // HideManagerGameObject = true. See Runner.
+            Application.quitting += () => Runner.Quitting = true;
+            if (Healthy) Runner.Ensure();
         }
 
         private void OnDestroy()
         {
-            harmony?.UnpatchSelf();
+            // Deliberately no harmony.UnpatchSelf(): when the game destroys BepInEx's manager object at start-up,
+            // unpatching here removes every Bopl² hook without any error (the likely cause of 1.0.1's missing powers).
+            // The hooks and the runner keep working without this component.
+            if (Runner.Quitting) return;
+            Log.LogWarning("Bopl²: the game destroyed BepInEx's plugin object (BepInEx.cfg HideManagerGameObject = false). " +
+                           "Bopl² is not affected: its hooks stay installed and it runs from its own updater.");
         }
     }
 }

@@ -99,6 +99,8 @@ namespace Bopl2.Registry
         {
             try { SimHost.ResetRound(); }
             catch (Exception e) { Plugin.Log.LogWarning("Bopl² round cleanup: " + e.Message); }
+            // Every level load: re-create the updater if the game destroyed it (effects and poll run on it).
+            Runner.Ensure();
         }
     }
 }

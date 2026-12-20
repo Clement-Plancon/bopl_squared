@@ -16,5 +16,6 @@
   <ItemGroup>
     <!-- Unity-free rules of the plugin's bridge, compiled here so they are tested without the game. -->
     <Compile Include="..\..\src\Bopl2\Bridge\FormRule.cs" Link="Linked\FormRule.cs" />
+    <Compile Include="..\..\src\Bopl2\Registry\RegistrationRules.cs" Link="Linked\RegistrationRules.cs" />
   </ItemGroup>
 </Project>

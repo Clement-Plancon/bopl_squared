@@ -1,7 +1,7 @@
 # Bopl² — Documentation technique
 
 Ce document décrit l'environnement, l'architecture, les points d'accroche dans le jeu, les règles de déterminisme,
-le pipeline de build et l'état réel des tests de Bopl² 1.0.1.
+le pipeline de build et l'état réel des tests de Bopl² 1.0.2.
 
 ## 1. Environnement cible
 
@@ -36,9 +36,9 @@ src/Bopl2.Simulation/      cœur de simulation déterministe (aucune dépendance
   Core/                    PowerWorld, Effect, IGameView/SlimeView, SurfaceAnchor, SurfaceCoord, FxEvents, Tuning, Casting
   Powers/                  Contour, Fatum, Soleil, Carambole, Verre (règles de jeu)
 src/Bopl2/                 plugin BepInEx (un seul Bopl2.dll, la simulation y est compilée)
-  Core/                    Plugin (point d'entrée), Bopl2Config (préférences purement locales)
+  Core/                    Plugin (point d'entrée), Runner (mise à jour par image), Bopl2Config (préférences locales)
   Bridge/                  GameBridge, BridgeView : SEUL code qui lit/écrit les objets du jeu
-  Registry/                PowerRegistry (injection dans la liste des capacités), PowerAbility, SimHost
+  Registry/                PowerRegistry (injection dans la liste des capacités), RegistrationRules, PowerAbility, SimHost
   Powers/                  PowerCatalog : la liste unique des cinq pouvoirs
   Fx/                      FxDirector, FxBatch (maillages dynamiques), FxParticles, FxDraw, IconFactory
   Fx/Presenters/           un presenter par pouvoir (VFX + déclenchement des sons)
@@ -118,12 +118,24 @@ Toutes les constantes de gameplay sont dans `Core/Tuning.cs`, et nulle part aill
 | Cible | Type | Rôle | Critique |
 |---|---|---|---|
 | `Updater.TickSimulation(Fix)` | préfixe + postfixe | note la durée du *tick* et ouvre la fenêtre de simulation, puis avance `PowerWorld` d'un *tick* après celui du jeu | oui |
-| `Updater.PreLevelLoad()` | préfixe | nettoyage complet avant chaque chargement de niveau (manche, redémarrage, menu) | oui |
-| `AbilityGrid.Awake()`, `SelectAbility.Awake()` | préfixe | ajoute les cinq pouvoirs à la liste maîtresse des capacités avant l'ouverture des menus | non |
+| `Updater.PreLevelLoad()` | préfixe | nettoyage complet avant chaque chargement de niveau (manche, redémarrage, menu) ; recrée le `Runner` s'il a été détruit | oui |
+| `SteamManager.Awake()` | postfixe | ajoute les cinq pouvoirs à la liste maîtresse dès le démarrage | non |
+| `AbilityGrid.Awake()`, `SelectAbility.Awake()` | préfixe | ajoute les pouvoirs s'ils n'y sont pas encore, **avant** que la grille construise ses cases, puis vérifie la liste que lit le menu | non |
 | `AbilityReadyIndicator.SetSprite(Sprite, bool)` | postfixe | restaure les bornes du cercle de cooldown sur nos icônes | non |
 
 Les slimes ne sont pas enregistrés par un hook : le pont et la présentation les lisent dans la liste de mise à jour
 du jeu (`Updater.updatables`), qui ne garde aucun corps détruit.
+
+**Cycle de vie du plugin.** Depuis Bopl Battle 2.4.3, le jeu détruit au démarrage l'objet « manager » de BepInEx
+(et donc le composant `Plugin`) quand `BepInEx.cfg` contient `HideManagerGameObject = false`, la valeur livrée par
+BepInExPack 5.4.2305 (constat publié avec le paquet Thunderstore *FixedConfig*, dont dépend par exemple Bopl Reborn,
+écrit pour la 2.5.1). En 1.0.1, `Plugin.OnDestroy` appelait `harmony.UnpatchSelf()` : tous les hooks disparaissaient
+sans erreur, et la recherche périodique de la liste, placée dans `Plugin.Update`, ne s'exécutait plus. C'est la
+cause la plus probable des pouvoirs absents du menu en 1.0.1. Depuis la 1.0.2, `Plugin` ne retire jamais ses hooks
+et ne fait aucun travail par image. Ce travail (recherche de la liste, présentation `FxDirector`, outils de
+développement) tourne sur `Runner`, un objet caché créé comme le manager caché de BepInEx
+(`HideFlags.HideAndDontSave` + `DontDestroyOnLoad`), que les hooks de menu et de chargement de niveau recréent s'il
+venait à être détruit. Bopl² ne dépend donc plus de ce réglage de BepInEx.
 
 Chaque classe de patch est installée séparément. Si un des deux patchs critiques échoue (mise à jour du jeu),
 `Plugin.Healthy` passe à faux et Bopl² ne s'ajoute pas à la liste des capacités : on n'offre jamais de pouvoirs à
@@ -137,6 +149,23 @@ cette liste. Bopl² y ajoute ses cinq entrées, une seule fois et **toujours dan
 jamais changer après une publication ; on ne peut qu'ajouter à la fin. L'ajout est « tout ou rien » : icônes et
 modèles sont construits d'abord, la liste n'est modifiée que si les cinq existent. Un échec est journalisé une
 seule fois et Bopl² reste absent pour la session (pas d'ensemble partiel, pas de boucle de réessais).
+
+Où se trouve la liste (établi en lisant des mods publiés qui fonctionnent sur la 2.5.1, le code du jeu n'étant pas
+disponible) : `SteamManager.abilityIconsFull` la référence ; la grille de sélection (`AbilityGrid.abilityIcons`) et
+les sélecteurs d'emplacement (`SelectAbility.abilityIcons`) pointent vers le même asset, et la grille dispose ses
+cases à partir de lui dans son `Awake`. `PowerRegistry` cherche la liste dans cet ordre : `SteamManager.abilityIconsFull`,
+la liste du menu en cours de construction, puis les listes chargées (l'asset « AbilityIcons », sinon la plus grande
+liste qui contient Dash et Grenade et n'est pas la liste de la version gratuite). Cette dernière règle est dans
+`RegistrationRules`, sans Unity, testée unitairement. La liste de la version gratuite (`abilityIcons_demo`) n'est jamais
+modifiée. Les noms sont comparés par une recherche exacte de Bopl² ; le journal indique si le `IndexOf` du jeu donne le
+même résultat. Chaque menu vérifie que sa liste contient les pouvoirs (et les y ajoute, dans le même ordre, si le jeu
+lui donnait une autre liste) et reconstruit un modèle que le jeu aurait détruit.
+
+Chaque étape est journalisée **une seule fois** (lignes `Bopl² registration: …`) : premier déclencheur atteint,
+liste introuvable (avec l'inventaire des listes en mémoire), origine de la taille des icônes, ajout
+(`Bopl²: added 5 powers to the ability list '…' (found via …; n → n+5 entries): Contour #…, …`), liste lue par
+chaque menu avec les index des pouvoirs, liste gratuite laissée intacte. Bopl² ne lit pas si le joueur possède le jeu
+complet : c'est une information de compte.
 
 **Coordonnée le long d'une plateforme.** Le jeu repère un point du contour d'une plateforme
 (`StickyRoundedRectangle.LocalPlayerPosFromPos` / `PositionFromLocalPlayerPos`) par une **fraction du tour** dans
@@ -229,7 +258,7 @@ qui ajoute des capacités).
 - Aucune connexion réseau : le mod n'utilise aucune API réseau (pas de `WebClient`, `HttpClient`,
   `UnityWebRequest` ni socket).
 - Aucune télémétrie, aucune collecte de données. Le journal BepInEx ne reçoit que des messages techniques (hooks
-  installés, erreurs).
+  installés, étapes de l'enregistrement des pouvoirs, erreurs).
 - Aucun code chargé dynamiquement (pas d'`Assembly.Load`, pas de `Process.Start`). Le mod est une seule DLL, dont
   la source est entièrement dans ce dépôt.
 - Aucune commande cachée et aucun privilège lié à un compte. Les outils de développement (`Dev/DevTools.cs`) sont
@@ -267,7 +296,7 @@ qui ajoute des capacités).
    assets versionnés.
 3. Restaure les paquets en mode verrouillé, lance les tests de la simulation.
 4. Compile le plugin, contre les stubs ou contre le jeu (`BOPL_GAME_DIR`).
-5. Assemble `dist/stage` puis produit `dist/Bopl2-1.0.1.zip` avec `tools/package.py`, qui écrit un ZIP
+5. Assemble `dist/stage` puis produit `dist/Bopl2-1.0.2.zip` avec `tools/package.py`, qui écrit un ZIP
    déterministe (entrées triées, horodatages fixes). Le `README.md` du paquet reçoit des liens absolus vers le
    dépôt, figés sur le commit du build, pour qu'ils fonctionnent sur la page Thunderstore.
 
@@ -289,13 +318,13 @@ Il faut distinguer trois niveaux de vérification :
 
 | Niveau | Statut | Détail |
 |---|---|---|
-| Tests unitaires de la simulation | **exécutés, tous verts** | `tests/Bopl2.Simulation.Tests` : le vrai code des pouvoirs contre un faux jeu qui reproduit la gravité et la traînée natives, l'atterrissage et les plateformes. Ces tests couvrent le fonctionnement normal, les cas limites (morts, invulnérabilité, plateformes mobiles, corps qui apparaissent), les interactions entre pouvoirs (par exemple le regard de Soleil qui suspend Fatum) et le déterminisme (deux mondes identiques donnent des événements identiques). `RegressionTests.cs` contient un test de non-régression par correction de la 1.0.1 ; chacun échoue si l'on retire sa correction (vérifié en annulant chaque correction une à une). La règle de forme du pont (`src/Bopl2/Bridge/FormRule.cs`, sans Unity) est compilée dans le projet de tests et testée de la même façon ; le reste du pont ne peut s'exécuter que dans le jeu. |
+| Tests unitaires de la simulation | **exécutés, tous verts** | `tests/Bopl2.Simulation.Tests` : le vrai code des pouvoirs contre un faux jeu qui reproduit la gravité et la traînée natives, l'atterrissage et les plateformes. Ces tests couvrent le fonctionnement normal, les cas limites (morts, invulnérabilité, plateformes mobiles, corps qui apparaissent), les interactions entre pouvoirs (par exemple le regard de Soleil qui suspend Fatum) et le déterminisme (deux mondes identiques donnent des événements identiques). `RegressionTests.cs` contient un test de non-régression par correction de la 1.0.1 ; chacun échoue si l'on retire sa correction (vérifié en annulant chaque correction une à une). La règle de forme du pont (`src/Bopl2/Bridge/FormRule.cs`, sans Unity) est compilée dans le projet de tests et testée de la même façon, comme les règles de choix de la liste des capacités (`RegistrationRules`, `RegistrationTests.cs`, 1.0.2) ; `RegistrationTests.cs` vérifie aussi, par lecture du source (vérification statique), que `Plugin` ne retire jamais ses hooks et que le travail par image tourne sur le `Runner` caché ; le reste du pont ne peut s'exécuter que dans le jeu. |
 | Compilation du plugin | **exécutée** | contre les stubs de signatures du jeu, ce qui valide les noms et les signatures de l'API utilisée, pas son comportement |
 | Relecture statique | **exécutée** | relectures adversariales du déterminisme, des cas limites, de l'intégration et de la sécurité |
 | Tests en jeu | **NON exécutés** | l'environnement de développement de cette version n'avait pas accès au jeu. Rien n'a été lancé dans Bopl Battle, ni en local ni en ligne. |
 
 Ce que seuls des tests en jeu pourront confirmer :
-- l'installation effective des hooks sur la version publique actuelle du jeu ;
+- l'installation effective des hooks sur la version publique actuelle du jeu, et la survie du `Runner` caché ;
 - la présence des pouvoirs dans les menus et le bon cercle de cooldown ;
 - le rendu (couches de tri des maillages, échelle des effets à l'écran) et le mixage réel des sons ;
 - la décroissance native de la vitesse externe et du contrôle en l'air après une projection (non modélisée par le
@@ -305,8 +334,9 @@ Ce que seuls des tests en jeu pourront confirmer :
 - la synchronisation en ligne réelle entre deux machines.
 
 **Liste de contrôle avant publication**, à dérouler dans le jeu :
-1. Compiler contre le jeu (`BOPL_GAME_DIR`) et vérifier le journal : « Bopl² 1.0.1 loaded: 5 powers, 5 hooks »
-   (cinq classes de patch).
+1. Compiler contre le jeu (`BOPL_GAME_DIR`) et vérifier le journal : « Bopl² 1.0.2 loaded: 5 powers, 6 hooks »
+   (six classes de patch), puis, après la sélection des personnages, « Bopl²: added 5 powers to the ability list »
+   et « Bopl² registration: AbilityGrid.Awake reads 'AbilityIcons' … the list the powers were added to ».
 2. Vérifier la coordonnée de contour : lancer Contour sur une petite et une grande plateforme ; les deux fronts
    doivent suivre le bord, se rejoindre à l'opposé du point d'impact et soulever les slimes qu'ils croisent.
 3. Vérifier les formes natives : Dash pendant Carambole (la bille reste active, sans frapper), Soleil sur un joueur

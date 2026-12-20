@@ -3,6 +3,47 @@
 Toutes les versions de Bopl² sont listées ici. Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 numérotation [SemVer](https://semver.org/lang/fr/).
 
+## [1.0.2] — 2026-12-20
+
+Correction d'intégration après le premier test en jeu (Bopl Battle 2.5.1) : les cinq pouvoirs n'apparaissaient pas
+dans le menu de sélection. Les pouvoirs, leurs mécaniques et leurs effets audiovisuels ne changent pas.
+
+### Corrigé
+- **Pouvoirs absents du menu** : depuis Bopl Battle 2.4.3, le jeu détruit au démarrage l'objet « manager » de
+  BepInEx quand `BepInEx.cfg` contient `HideManagerGameObject = false`, la valeur par défaut de BepInExPack 5.4.2305.
+  Le composant de Bopl² était détruit avec lui. Sa méthode `OnDestroy` retirait alors tous les hooks
+  (`UnpatchSelf`), sans aucune erreur, et la recherche périodique de la liste des capacités, placée dans son
+  `Update`, ne s'exécutait plus. Bopl² ne retire plus jamais ses hooks. Son travail par image (recherche de la
+  liste, effets visuels, outils de développement) tourne sur un objet caché qui lui est propre, créé comme le manager
+  caché de BepInEx et recréé par les hooks s'il était détruit. Bopl² fonctionne quel que soit ce réglage.
+- **Ciblage de la liste des capacités** : la liste est d'abord prise là où le jeu la référence
+  (`SteamManager.abilityIconsFull`, puis la liste que lit la grille ou le sélecteur en construction), avant les listes
+  chargées. Le repli structurel ne s'arrêtait plus sur une liste plus grande sans rapport (cosmétiques…) : il
+  retient la plus grande liste qui contient les capacités natives, jamais celle de la version gratuite.
+- Nouveau déclencheur au démarrage (`SteamManager.Awake`). La grille (`AbilityGrid.Awake`) et les sélecteurs
+  (`SelectAbility.Awake`) vérifient la liste qu'ils lisent : ils y ajoutent les pouvoirs si besoin, dans le même ordre,
+  et reconstruisent un modèle que le jeu aurait détruit.
+
+### Ajouté
+- Journal explicite de l'enregistrement, chaque étape une seule fois (lignes `Bopl² registration: …`) :
+  - premier déclencheur atteint ;
+  - liste introuvable, avec l'inventaire des listes en mémoire ;
+  - origine de la taille des icônes, et accord du `IndexOf` du jeu avec la recherche exacte de Bopl² ;
+  - ajout, avec la liste utilisée, la façon dont elle a été trouvée, le nombre d'entrées et l'index de chaque
+    pouvoir ;
+  - liste lue par chaque menu ;
+  - liste de la version gratuite laissée intacte ;
+  - démarrage du `Runner` caché.
+
+  Bopl² ne lit pas si le joueur possède le jeu complet : c'est une information de compte.
+- `RegistrationRules` (règles sans Unity) et `RegistrationTests.cs` : choix de la liste, ordre des entrées,
+  recherche exacte, plus des vérifications statiques du cycle de vie (aucun `UnpatchSelf`, aucun travail par image
+  sur le composant `Plugin`, `Runner` caché). Chaque test échoue si l'on réintroduit le défaut correspondant.
+
+### Non vérifié
+- Aucun test en jeu n'a pu être fait dans l'environnement de développement. Le diagnostic repose sur le journal
+  fourni et sur des mods publiés qui fonctionnent sur la 2.5.1 ; le correctif doit être confirmé en jeu.
+
 ## [1.0.1] — 2026-12-20
 
 Corrections issues de la revue adverse de la 1.0.0. Aucun concept, aucune direction artistique ni aucun équilibrage

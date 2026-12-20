@@ -14,7 +14,7 @@
     <LangVersion>9.0</LangVersion>
     <Nullable>disable</Nullable>
     <Deterministic>true</Deterministic>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <Product>Bopl²</Product>
     <Description>Bopl² — five new abilities for Bopl Battle.</Description>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>

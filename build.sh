@@ -2,7 +2,7 @@
 # Bopl² — reproducible local build.
 #
 #   ./build.sh                 build against the signature-only stubs (no game install needed), run tests,
-#                              regenerate assets, produce dist/Bopl2-1.0.1.zip
+#                              regenerate assets, produce dist/Bopl2-1.0.2.zip
 #   BOPL_GAME_DIR=/path/to/Bopl\ Battle ./build.sh
 #                              same, but compile against the real game assemblies (recommended before release)
 #
@@ -15,7 +15,7 @@
 # versions and content hashes of the committed lock files.
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=1.0.1
+VERSION=1.0.2
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 
 echo "== source"

@@ -1,6 +1,6 @@
 # Bopl² — Document de game design
 
-> **Version 1.0.1.** Ce document décrit les cinq pouvoirs **tels qu'ils sont implémentés**. Les sources de vérité sont
+> **Version 1.0.2.** Ce document décrit les cinq pouvoirs **tels qu'ils sont implémentés**. Les sources de vérité sont
 > `src/Bopl2.Simulation/Core/Tuning.cs` (toutes les constantes de gameplay) et `src/Bopl2.Simulation/Powers/*.cs`
 > (toutes les règles). Si ce document et le code divergent, le code fait foi.
 >
