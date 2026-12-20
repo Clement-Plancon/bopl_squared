@@ -72,8 +72,13 @@ namespace Bopl2.Registry
         public override void ExitAbility(AbilityExitInfo exitInfo) { gameObject.SetActive(false); }
 
         // ---- IPlayerIdHolder ----
+        // The game's IPlayerIdHolder has three members. All of them must be implemented: if one is missing, Mono
+        // refuses to load the type and AddComponent fails ("script could not be instantiated"), for all five
+        // powers at once. GetPlayerMaterial is the one 1.0.1 lacked; every published ability mod returns
+        // the player's material here.
         public int GetPlayerId() => info.playerId;
         public void SetPlayerId(int id) { info.playerId = id; }
+        public Material GetPlayerMaterial() => info.playerMaterial;
 
         private CastCommand BuildCommand(PlayerInfo pi)
         {

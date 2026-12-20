@@ -27,7 +27,8 @@ namespace Bopl2
         /// <summary>Creates the runner if it does not exist (any more). Cheap when it does; never throws.</summary>
         public static void Ensure()
         {
-            if (instance != null || Quitting) return;
+            // Also reached from the PreLevelLoad hook: never start the updater when Bopl² disabled itself at load.
+            if (instance != null || Quitting || !Plugin.Healthy) return;
             try
             {
                 var go = new GameObject("Bopl2.Runner");

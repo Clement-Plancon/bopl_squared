@@ -52,10 +52,16 @@ namespace Bopl2
                     Log.LogError($"Bopl²: hook {t.Name} could not be installed{(critical ? " (critical)" : "")}: {e.Message}");
                 }
             }
-            if (Healthy)
-                Log.LogInfo($"{Name} {Version} loaded: {Registry.PowerRegistry.Definitions.Count} powers, {ok} hooks.");
-            else
+            bool typesLoad = Registry.PowerRegistry.CheckPowerTypes();
+            if (!Healthy)
                 Log.LogError($"{Name} {Version}: a critical hook is missing (game update?). Bopl² powers are disabled.");
+            else if (!typesLoad)
+            {
+                Healthy = false;
+                Log.LogError($"{Name} {Version}: the game cannot load the power components (game update?). Bopl² powers are disabled.");
+            }
+            else
+                Log.LogInfo($"{Name} {Version} loaded: {Registry.PowerRegistry.Definitions.Count} powers, {ok} hooks; power components load.");
 
             // Per-frame work runs on a hidden object of Bopl²'s own, not on this component: since Bopl Battle 2.4.3
             // the game destroys BepInEx's manager object (and this plugin with it) unless BepInEx.cfg sets
@@ -70,8 +76,11 @@ namespace Bopl2
             // unpatching here removes every Bopl² hook without any error (the likely cause of 1.0.1's missing powers).
             // The hooks and the runner keep working without this component.
             if (Runner.Quitting) return;
-            Log.LogWarning("Bopl²: the game destroyed BepInEx's plugin object (BepInEx.cfg HideManagerGameObject = false). " +
-                           "Bopl² is not affected: its hooks stay installed and it runs from its own updater.");
+            if (Healthy)
+                Log.LogWarning("Bopl²: the game destroyed BepInEx's plugin object (BepInEx.cfg HideManagerGameObject = false). " +
+                               "Bopl² is not affected: its hooks stay installed and it runs from its own updater.");
+            else
+                Log.LogWarning("Bopl²: the game destroyed BepInEx's plugin object. Bopl² was already disabled at load (see the error above).");
         }
     }
 }

@@ -1192,9 +1192,14 @@ public partial class Host
 public partial interface IAbilityComponent
 {
     void ExitAbility(global::AbilityExitInfo a0);
+    void OnEnterAbility();
+    void OnScaleChanged(global::BoplFixedMath.Fix a0);
 }
 public partial interface ICollisionCallback
 {
+    int HierarchyNumber { get; set; }
+    bool IsDestroyed { get; set; }
+    bool IsEnabled();
     void OnCollide(global::CollisionInformation a0);
 }
 public partial interface IGun
@@ -1203,6 +1208,8 @@ public partial interface IGun
 }
 public partial interface IMenuItem
 {
+    bool InputActive { get; set; }
+    void Init();
 }
 public partial class IPhysicsCollider
 {
@@ -1232,6 +1239,8 @@ public partial class IPhysicsCollider
 }
 public partial interface IPlaceObject
 {
+    global::AbilityExitInfo ModifyExitInfo(global::AbilityExitInfo a0);
+    global::UnityEngine.GameObject Place(int a0, global::StickyRoundedRectangle a1);
 }
 public partial interface IPlatformAttachable
 {
@@ -1242,6 +1251,7 @@ public partial interface IPlatformAttachable
 public partial interface IPlayerIdHolder
 {
     int GetPlayerId();
+    global::UnityEngine.Material GetPlayerMaterial();
     void SetPlayerId(int a0);
 }
 public partial class IShape
@@ -1254,6 +1264,13 @@ public partial class ISpell
 }
 public partial interface IUpdatable
 {
+    int HierarchyNumber { get; set; }
+    bool IsDestroyed { get; set; }
+    void Init();
+    bool IsEnabled();
+    void LateUpdateSim(global::BoplFixedMath.Fix a0);
+    void OnDestroyUpdatable();
+    void UpdateSim(global::BoplFixedMath.Fix a0);
 }
 public partial struct InputPacket
 {

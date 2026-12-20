@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Reflection.Emit;
 using System.Text.RegularExpressions;
 using Bopl2.Registry;
 using Xunit;
@@ -123,6 +125,122 @@ namespace Bopl2.Simulation.Tests
             Assert.Contains("[HarmonyPatch(typeof(AbilityGrid), \"Awake\")]", registry);
             Assert.Contains("[HarmonyPatch(typeof(SelectAbility), \"Awake\")]", registry);
             Assert.Contains("added {pending.Count} powers to the ability list", registry);
+        }
+
+        // ---- Static checks of the power component against the game's interfaces ----------------------------------
+
+        private const string StubPath = "lib/GameStubs/Generated/Assembly-CSharp.cs";
+        private const string PowerAbilityPath = "src/Bopl2/Registry/PowerAbility.cs";
+
+        /// <summary>Method names declared by a game interface in the generated stub.</summary>
+        private static List<string> StubInterfaceMethods(string iface)
+        {
+            var m = Regex.Match(RepoFile(StubPath), @"public partial interface " + iface + @"\s*\{(?<body>[^}]*)\}");
+            Assert.True(m.Success, iface + " is missing from the stub.");
+            return Regex.Matches(m.Groups["body"].Value, @"(?<name>\w+)\s*(<[^>]*>)?\s*\([^)]*\)\s*;")
+                .Select(x => x.Groups["name"].Value).ToList();
+        }
+
+        [Fact]
+        public void Stub_IPlayerIdHolder_HasTheGamesThreeMembers()
+        {
+            // Bopl Battle 2.5.1's IPlayerIdHolder declares GetPlayerId, SetPlayerId and GetPlayerMaterial: every
+            // published plugin that implements it implements all three. The stub generator used to see only members
+            // that plugins call through the interface and dropped GetPlayerMaterial, so Bopl² 1.0.1 compiled
+            // without it and the game could not instantiate any of the five powers.
+            var members = StubInterfaceMethods("IPlayerIdHolder");
+            Assert.Contains("GetPlayerId", members);
+            Assert.Contains("SetPlayerId", members);
+            Assert.Contains("GetPlayerMaterial", members);
+        }
+
+        [Fact]
+        public void PowerAbility_ImplementsEveryMemberOfTheGameInterfacesItDeclares()
+        {
+            // A missing interface member is not reported by Unity until AddComponent: "The script ... could not be
+            // instantiated", for all five powers, because they share this base class.
+            var code = Code(PowerAbilityPath);
+            var decl = Regex.Match(code, @"class\s+PowerAbility\s*:\s*(?<bases>[^{]+)\{");
+            Assert.True(decl.Success);
+            var interfaces = decl.Groups["bases"].Value.Split(',').Select(s => s.Trim()).Where(s => Regex.IsMatch(s, @"^I[A-Z]\w*$")).ToList();
+            Assert.Contains("IPlayerIdHolder", interfaces);
+            foreach (var iface in interfaces)
+                foreach (var member in StubInterfaceMethods(iface))
+                    Assert.True(Regex.IsMatch(code, @"public\s+[\w.<>\[\]]+\s+" + member + @"\s*\("),
+                        $"PowerAbility does not implement {iface}.{member}.");
+            Assert.Matches(@"public\s+Material\s+GetPlayerMaterial\s*\(\s*\)", code);
+        }
+
+        // ---- Load-time check of the power components (runs here: it is plain reflection) ---------------------------
+
+        public interface IThree { int A(); void B(int x); string C(); }
+        public abstract class Complete : IThree
+        {
+            public int A() => 0;
+            public void B(int x) { }
+            public string C() => "";
+            protected abstract int Kind { get; }
+        }
+        public sealed class CompleteLeaf : Complete { protected override int Kind => 1; }
+        public abstract class AbstractRoot { protected abstract void Extra(); }
+        public abstract class MiddleWithoutOverride : AbstractRoot { }
+
+        /// <summary>
+        /// An abstract base class implementing only two of the three members of an interface, as 1.0.1's
+        /// PowerAbility did against the game's IPlayerIdHolder. C# refuses to compile it, and that refusal is the
+        /// protection from now on, so it is emitted at run time. The runtime loads the abstract class; its
+        /// concrete subclasses fail.
+        /// </summary>
+        private static Type EmitBaseMissingOneMember(out Type iface)
+        {
+            var ab = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("Bopl2GapProbe"), AssemblyBuilderAccess.Run);
+            var mb = ab.DefineDynamicModule("Bopl2GapProbe");
+            var ib = mb.DefineType("IHolder", TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+            const MethodAttributes IfaceMethod = MethodAttributes.Public | MethodAttributes.Abstract | MethodAttributes.Virtual |
+                                                 MethodAttributes.NewSlot | MethodAttributes.HideBySig;
+            ib.DefineMethod("GetPlayerId", IfaceMethod, typeof(int), Type.EmptyTypes);
+            ib.DefineMethod("SetPlayerId", IfaceMethod, typeof(void), new[] { typeof(int) });
+            ib.DefineMethod("GetPlayerMaterial", IfaceMethod, typeof(object), Type.EmptyTypes);
+            iface = ib.CreateType();
+
+            var cb = mb.DefineType("GapBase", TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Class, typeof(object), new[] { iface });
+            cb.DefineDefaultConstructor(MethodAttributes.Family);
+            const MethodAttributes Impl = MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.Final |
+                                          MethodAttributes.NewSlot | MethodAttributes.HideBySig;
+            var get = cb.DefineMethod("GetPlayerId", Impl, typeof(int), Type.EmptyTypes);
+            var il = get.GetILGenerator(); il.Emit(OpCodes.Ldc_I4_0); il.Emit(OpCodes.Ret);
+            var set = cb.DefineMethod("SetPlayerId", Impl, typeof(void), new[] { typeof(int) });
+            set.GetILGenerator().Emit(OpCodes.Ret);
+            return cb.CreateType();
+        }
+
+        [Fact]
+        public void ComponentCheck_AcceptsATypeThatImplementsEverything()
+        {
+            Assert.Null(RegistrationRules.LoadProblem(typeof(CompleteLeaf), typeof(Complete)));
+            Assert.Empty(RegistrationRules.UnimplementedMembers(typeof(Complete))); // its own abstract Kind is its subclasses' business
+        }
+
+        [Fact]
+        public void ComponentCheck_NamesTheInterfaceMemberTheBaseClassLacks()
+        {
+            var gapBase = EmitBaseMissingOneMember(out var iface);
+            Assert.Equal(new[] { "IHolder.GetPlayerMaterial" }, RegistrationRules.UnimplementedMembers(gapBase));
+        }
+
+        [Fact]
+        public void ComponentCheck_NamesAnInheritedAbstractMemberNotOverridden()
+        {
+            Assert.Equal(new[] { "AbstractRoot.Extra (abstract)" }, RegistrationRules.UnimplementedMembers(typeof(MiddleWithoutOverride)));
+        }
+
+        [Fact]
+        public void Plugin_ChecksThePowerComponentsAtLoad_AndStaysDisabledIfOneCannotLoad()
+        {
+            var plugin = Code("src/Bopl2/Core/Plugin.cs");
+            Assert.Contains("PowerRegistry.CheckPowerTypes()", plugin);
+            Assert.Matches(@"else if \(!typesLoad\)\s*\{\s*Healthy = false;", plugin);
+            Assert.Contains("RegistrationRules.LoadProblem(def.Behaviour, typeof(PowerAbility))", Code("src/Bopl2/Registry/PowerRegistry.cs"));
         }
     }
 }

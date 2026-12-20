@@ -18,8 +18,23 @@ le pipeline de build et l'état réel des tests de Bopl² 1.0.2.
 Les types du jeu (`Updater`, `SlimeController`, `PlayerPhysics`, `StickyRoundedRectangle`, `BoplFixedMath.Fix`…)
 viennent d'`Assembly-CSharp.dll`. Pour compiler sans le jeu installé, le dépôt contient des **stubs de signatures**
 (`lib/GameStubs/Generated/Assembly-CSharp.cs`, générés par `tools/ApiSurface`). Ils ne contiennent aucun code du
-jeu (chaque corps vaut `throw null`), servent uniquement à la compilation et ne sont jamais livrés. Avant une
-publication, il faut compiler contre le vrai jeu :
+jeu (chaque corps vaut `throw null`), servent uniquement à la compilation et ne sont jamais livrés.
+
+Le générateur lit les références (types, membres appelés) et les implémentations des mods publiés. Les membres
+d'une interface du jeu viennent de deux sources : les appels faits à travers elle, et les méthodes qui
+l'implémentent dans les mods. Pour ces dernières, le générateur retient les implémentations explicites, et les
+implicites quand l'interface est la seule déclarée par le type ou quand le membre est déjà connu. Les cas ambigus
+sont signalés sur la sortie d'erreur et jamais devinés. Jusqu'à la 1.0.1, seuls les appels comptaient : le stub
+d'`IPlayerIdHolder` n'avait que deux de ses trois membres, `PowerAbility` compilait sans `GetPlayerMaterial()`, et
+le jeu ne pouvait instancier aucun pouvoir. Le stub reste une reconstruction : une interface que personne
+n'implémente ni n'appelle peut encore être incomplète. Pour régénérer, `tools/ApiSurface` prend le dossier des
+DLL de mods publiés, le dossier de sortie et `overrides.txt` :
+
+```bash
+cd tools/ApiSurface && dotnet run -c Release -- <dossier-des-dll-de-mods> ../../lib/GameStubs/Generated overrides.txt
+```
+
+Avant une publication, il faut compiler contre le vrai jeu :
 
 ```bash
 BOPL_GAME_DIR="/chemin/vers/Bopl Battle" ./build.sh
@@ -140,6 +155,14 @@ venait à être détruit. Bopl² ne dépend donc plus de ce réglage de BepInEx.
 Chaque classe de patch est installée séparément. Si un des deux patchs critiques échoue (mise à jour du jeu),
 `Plugin.Healthy` passe à faux et Bopl² ne s'ajoute pas à la liste des capacités : on n'offre jamais de pouvoirs à
 moitié fonctionnels.
+
+**Chargement des composants de pouvoir.** Les cinq pouvoirs dérivent de `PowerAbility`
+(`AbilityMonoBehaviour`, `IPlayerIdHolder`). Si une méthode d'une interface du jeu ou une méthode abstraite héritée
+n'est pas implémentée, Mono refuse de charger la classe (« VTable setup … failed »). Unity ne le signale qu'à
+`AddComponent` (« The script … could not be instantiated! »), qui renvoie alors `null`. C'est ce qui s'est passé avec
+la 1.0.1 sur la 2.5.1, pour les cinq pouvoirs. Au chargement, `PowerRegistry.CheckPowerTypes()` fait charger chaque
+composant (`RegistrationRules.LoadProblem`, `RuntimeHelpers.RunClassConstructor`). En cas d'échec, il journalise
+les membres que `PowerAbility` n'implémente pas et laisse Bopl² désactivé (`Healthy = false`).
 
 **Injection dans la liste des capacités.** Tous les systèmes du jeu liés aux capacités (sélection du personnage,
 choix entre les manches, aléatoire, capacités lâchées, clones, salons en ligne) lisent une seule ressource
@@ -318,13 +341,15 @@ Il faut distinguer trois niveaux de vérification :
 
 | Niveau | Statut | Détail |
 |---|---|---|
-| Tests unitaires de la simulation | **exécutés, tous verts** | `tests/Bopl2.Simulation.Tests` : le vrai code des pouvoirs contre un faux jeu qui reproduit la gravité et la traînée natives, l'atterrissage et les plateformes. Ces tests couvrent le fonctionnement normal, les cas limites (morts, invulnérabilité, plateformes mobiles, corps qui apparaissent), les interactions entre pouvoirs (par exemple le regard de Soleil qui suspend Fatum) et le déterminisme (deux mondes identiques donnent des événements identiques). `RegressionTests.cs` contient un test de non-régression par correction de la 1.0.1 ; chacun échoue si l'on retire sa correction (vérifié en annulant chaque correction une à une). La règle de forme du pont (`src/Bopl2/Bridge/FormRule.cs`, sans Unity) est compilée dans le projet de tests et testée de la même façon, comme les règles de choix de la liste des capacités (`RegistrationRules`, `RegistrationTests.cs`, 1.0.2) ; `RegistrationTests.cs` vérifie aussi, par lecture du source (vérification statique), que `Plugin` ne retire jamais ses hooks et que le travail par image tourne sur le `Runner` caché ; le reste du pont ne peut s'exécuter que dans le jeu. |
+| Tests unitaires de la simulation | **exécutés, tous verts** | `tests/Bopl2.Simulation.Tests` : le vrai code des pouvoirs contre un faux jeu qui reproduit la gravité et la traînée natives, l'atterrissage et les plateformes. Ces tests couvrent le fonctionnement normal, les cas limites (morts, invulnérabilité, plateformes mobiles, corps qui apparaissent), les interactions entre pouvoirs (par exemple le regard de Soleil qui suspend Fatum) et le déterminisme (deux mondes identiques donnent des événements identiques). `RegressionTests.cs` contient un test de non-régression par correction de la 1.0.1 ; chacun échoue si l'on retire sa correction (vérifié en annulant chaque correction une à une). La règle de forme du pont (`src/Bopl2/Bridge/FormRule.cs`, sans Unity) est compilée dans le projet de tests et testée de la même façon, comme les règles de choix de la liste des capacités (`RegistrationRules`, `RegistrationTests.cs`, 1.0.2) ; `RegistrationTests.cs` vérifie aussi, par lecture du source (vérification statique), que `Plugin` ne retire jamais ses hooks et que le travail par image tourne sur le `Runner` caché. Il vérifie également que le stub déclare les trois membres d'`IPlayerIdHolder` et que `PowerAbility` implémente chaque membre des interfaces du jeu qu'elle déclare. Il teste enfin le diagnostic de chargement des composants sur une classe de base émise à l'exécution sans un membre d'interface. Le reste du pont ne peut s'exécuter que dans le jeu. |
+| Chargement des composants hors du jeu | **exécuté** | avec Mono 6.8 et CoreCLR, contre le stub (pas contre le jeu) : le `Bopl2.dll` de la 1.0.1 échoue sur les cinq pouvoirs quand `IPlayerIdHolder` a trois membres (Mono : `no implementation for interface method IPlayerIdHolder::GetPlayerMaterial()`) ; celui de la 1.0.2 les charge ; le contrôle de la 1.0.2, sur une variante compilée sans la méthode, nomme le membre manquant. |
 | Compilation du plugin | **exécutée** | contre les stubs de signatures du jeu, ce qui valide les noms et les signatures de l'API utilisée, pas son comportement |
 | Relecture statique | **exécutée** | relectures adversariales du déterminisme, des cas limites, de l'intégration et de la sécurité |
 | Tests en jeu | **NON exécutés** | l'environnement de développement de cette version n'avait pas accès au jeu. Rien n'a été lancé dans Bopl Battle, ni en local ni en ligne. |
 
 Ce que seuls des tests en jeu pourront confirmer :
 - l'installation effective des hooks sur la version publique actuelle du jeu, et la survie du `Runner` caché ;
+- le chargement des composants de pouvoir contre le vrai `Assembly-CSharp` (vérifié seulement contre le stub) ;
 - la présence des pouvoirs dans les menus et le bon cercle de cooldown ;
 - le rendu (couches de tri des maillages, échelle des effets à l'écran) et le mixage réel des sons ;
 - la décroissance native de la vitesse externe et du contrôle en l'air après une projection (non modélisée par le
@@ -334,9 +359,13 @@ Ce que seuls des tests en jeu pourront confirmer :
 - la synchronisation en ligne réelle entre deux machines.
 
 **Liste de contrôle avant publication**, à dérouler dans le jeu :
-1. Compiler contre le jeu (`BOPL_GAME_DIR`) et vérifier le journal : « Bopl² 1.0.2 loaded: 5 powers, 6 hooks »
-   (six classes de patch), puis, après la sélection des personnages, « Bopl²: added 5 powers to the ability list »
-   et « Bopl² registration: AbilityGrid.Awake reads 'AbilityIcons' … the list the powers were added to ».
+1. Compiler contre le jeu (`BOPL_GAME_DIR`) et vérifier le journal : « Bopl² 1.0.2 loaded: 5 powers, 6 hooks;
+   power components load. » (six classes de patch, composants chargeables). Après la sélection des personnages,
+   vérifier « Bopl²: added 5 powers to the ability list » et « Bopl² registration: AbilityGrid.Awake reads
+   'AbilityIcons' … the list the powers were added to ». Vérifier ensuite que les cinq pouvoirs sont sélectionnables :
+   sans le jeu complet, le jeu verrouille probablement les entrées situées au-delà de sa liste gratuite, ce que la
+   ligne « added » ne montre pas. Regarder aussi le nom sous chaque icône (Bopl² ne modifie pas la table de
+   traduction du jeu) et la dernière ligne de la grille.
 2. Vérifier la coordonnée de contour : lancer Contour sur une petite et une grande plateforme ; les deux fronts
    doivent suivre le bord, se rejoindre à l'opposé du point d'impact et soulever les slimes qu'ils croisent.
 3. Vérifier les formes natives : Dash pendant Carambole (la bille reste active, sans frapper), Soleil sur un joueur

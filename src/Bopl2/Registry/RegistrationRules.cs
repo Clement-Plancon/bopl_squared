@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace Bopl2.Registry
 {
@@ -68,6 +70,55 @@ namespace Bopl2.Registry
             for (int i = 0; i < NativeMarkers.Length; i++)
                 if (IndexOfName(entries, NativeMarkers[i]) < 0) return false;
             return true;
+        }
+
+        // ---- Can the runtime load a power component? -------------------------------------------------------------
+
+        /// <summary>
+        /// Null if the runtime can load <paramref name="type"/>, else why not. Unity reports a component type it
+        /// cannot load only through AddComponent ("script could not be instantiated"), and Mono's own message
+        /// ("VTable setup of type … failed") does not name the cause, so the members that
+        /// <paramref name="inspect"/> (the shared base class, which the runtime does load) leaves unimplemented are
+        /// listed as well.
+        /// </summary>
+        public static string LoadProblem(Type type, Type inspect)
+        {
+            try
+            {
+                RuntimeHelpers.RunClassConstructor(type.TypeHandle);
+                return null;
+            }
+            catch (TypeLoadException e)
+            {
+                string missing;
+                try { missing = string.Join(", ", UnimplementedMembers(inspect ?? type)); }
+                catch (Exception e2) { missing = "(cannot inspect: " + e2.GetType().Name + ")"; }
+                return e.Message + (missing.Length > 0 ? "; not implemented: " + missing : "");
+            }
+        }
+
+        /// <summary>
+        /// Interface methods that <paramref name="t"/> has no public or protected instance method for (same name,
+        /// parameters and return type), and abstract methods inherited from a base class that it does not override.
+        /// Diagnostic only: an explicit interface implementation would be listed too.
+        /// </summary>
+        public static List<string> UnimplementedMembers(Type t)
+        {
+            const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+            var result = new List<string>();
+            foreach (var iface in t.GetInterfaces())
+                foreach (var m in iface.GetMethods())
+                {
+                    var ps = m.GetParameters();
+                    var types = new Type[ps.Length];
+                    for (int i = 0; i < ps.Length; i++) types[i] = ps[i].ParameterType;
+                    var impl = t.GetMethod(m.Name, Flags, null, types, null);
+                    if (impl == null || impl.ReturnType != m.ReturnType) result.Add(iface.Name + "." + m.Name);
+                }
+            foreach (var m in t.GetMethods(Flags))
+                if (m.IsAbstract && m.DeclaringType != t && !m.DeclaringType.IsInterface)
+                    result.Add(m.DeclaringType.Name + "." + m.Name + " (abstract)");
+            return result;
         }
     }
 }

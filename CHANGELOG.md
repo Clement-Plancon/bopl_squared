@@ -5,10 +5,27 @@ numérotation [SemVer](https://semver.org/lang/fr/).
 
 ## [1.0.2] — 2026-12-20
 
-Correction d'intégration après le premier test en jeu (Bopl Battle 2.5.1) : les cinq pouvoirs n'apparaissaient pas
-dans le menu de sélection. Les pouvoirs, leurs mécaniques et leurs effets audiovisuels ne changent pas.
+Correction d'intégration après les premiers tests en jeu (Bopl Battle 2.5.1). Les cinq pouvoirs n'apparaissaient pas
+dans le menu de sélection. Une fois l'enregistrement déclenché, le jeu ne pouvait instancier aucun d'eux. Les
+pouvoirs, leurs mécaniques et leurs effets audiovisuels ne changent pas.
 
 ### Corrigé
+- **« The script 'Bopl2.Powers.ContourAbility' could not be instantiated! » / `cannot add ContourAbility`** : dans
+  Bopl Battle 2.5.1, l'interface `IPlayerIdHolder` déclare trois méthodes : `GetPlayerId()`, `SetPlayerId(int)` et
+  `Material GetPlayerMaterial()`. `PowerAbility`, la classe de base commune aux cinq pouvoirs, n'implémentait pas la
+  troisième. Mono refuse alors de charger les classes concrètes (« VTable setup … failed »), Unity renvoie `null`
+  depuis `AddComponent`, et l'enregistrement s'arrête. Contour échouait le premier, mais les cinq pouvoirs étaient
+  touchés. `PowerAbility.GetPlayerMaterial()` renvoie désormais le matériau du joueur (`info.playerMaterial`), comme
+  le font tous les mods publiés qui implémentent cette interface. L'héritage d'`AbilityMonoBehaviour`, les
+  surcharges, les méthodes abstraites et le constructeur ont été comparés à `RippleAbility` (CrocAbilities 1.8.2),
+  une capacité publiée créée de la même façon : aucun autre écart.
+- **Origine : les stubs de l'API du jeu.** `tools/ApiSurface` ne connaissait les membres d'une interface que par
+  les appels faits à travers elle. Aucun mod n'appelle `GetPlayerMaterial` via `IPlayerIdHolder`, donc le stub
+  déclarait une interface à deux membres et la compilation ne pouvait pas signaler l'oubli. Le générateur relève
+  désormais aussi les membres que les mods publiés *implémentent* (implémentations explicites, et implicites
+  quand l'interface est sans ambiguïté). Les cas ambigus sont signalés et jamais devinés. Le stub régénéré déclare
+  les trois membres, et la compilation de 1.0.1 contre lui échoue avec CS0535 sur `GetPlayerMaterial`. La
+  régénération ajoute 22 membres d'interface ; seuls ceux d'`IPlayerIdHolder` concernent un type de Bopl².
 - **Pouvoirs absents du menu** : depuis Bopl Battle 2.4.3, le jeu détruit au démarrage l'objet « manager » de
   BepInEx quand `BepInEx.cfg` contient `HideManagerGameObject = false`, la valeur par défaut de BepInExPack 5.4.2305.
   Le composant de Bopl² était détruit avec lui. Sa méthode `OnDestroy` retirait alors tous les hooks
@@ -25,6 +42,11 @@ dans le menu de sélection. Les pouvoirs, leurs mécaniques et leurs effets audi
   et reconstruisent un modèle que le jeu aurait détruit.
 
 ### Ajouté
+- **Contrôle des composants au chargement** : Bopl² vérifie que le jeu peut charger les cinq composants de
+  pouvoir avant de toucher aux menus. En cas d'échec, l'erreur nomme le membre manquant (par exemple
+  `not implemented: IPlayerIdHolder.GetPlayerMaterial`). Bopl² reste alors désactivé plutôt que de mettre dans le
+  menu des pouvoirs que le jeu ne peut pas créer. Si tout va bien, la ligne de chargement se termine par
+  `power components load`.
 - Journal explicite de l'enregistrement, chaque étape une seule fois (lignes `Bopl² registration: …`) :
   - premier déclencheur atteint ;
   - liste introuvable, avec l'inventaire des listes en mémoire ;
@@ -39,10 +61,32 @@ dans le menu de sélection. Les pouvoirs, leurs mécaniques et leurs effets audi
 - `RegistrationRules` (règles sans Unity) et `RegistrationTests.cs` : choix de la liste, ordre des entrées,
   recherche exacte, plus des vérifications statiques du cycle de vie (aucun `UnpatchSelf`, aucun travail par image
   sur le composant `Plugin`, `Runner` caché). Chaque test échoue si l'on réintroduit le défaut correspondant.
+- Tests de l'échec d'instanciation :
+  - le stub déclare les trois membres d'`IPlayerIdHolder` ;
+  - `PowerAbility` implémente chaque membre des interfaces du jeu qu'elle déclare ;
+  - le diagnostic nomme le membre manquant d'une classe de base émise à l'exécution sans lui, comme `PowerAbility`
+    en 1.0.1 ;
+  - le plugin reste désactivé si un composant ne se charge pas.
+
+  Retirer la méthode ou la ligne du stub fait échouer le test correspondant.
+
+### Vérifié hors du jeu
+- Avec Mono 6.8, le runtime de la famille de celui d'Unity : le `Bopl2.dll` de la 1.0.1, chargé contre un
+  `Assembly-CSharp` dont `IPlayerIdHolder` a trois membres, échoue sur les cinq pouvoirs. Le journal de Mono indique
+  `no implementation for interface method IPlayerIdHolder::GetPlayerMaterial() in class Bopl2.Powers.ContourAbility`.
+  Le `Bopl2.dll` de la 1.0.2 charge les cinq. Le contrôle de la 1.0.2, exécuté sous Mono sur une variante compilée sans
+  cette méthode, nomme `IPlayerIdHolder.GetPlayerMaterial`. Même résultat avec CoreCLR. Cet `Assembly-CSharp` est le
+  stub, pas le jeu.
 
 ### Non vérifié
-- Aucun test en jeu n'a pu être fait dans l'environnement de développement. Le diagnostic repose sur le journal
-  fourni et sur des mods publiés qui fonctionnent sur la 2.5.1 ; le correctif doit être confirmé en jeu.
+- Aucun test en jeu n'a pu être fait dans l'environnement de développement. Le diagnostic repose sur les journaux
+  fournis et sur des mods publiés qui fonctionnent sur la 2.5.1 ; le correctif doit être confirmé en jeu.
+- Sans le jeu complet, les pouvoirs apparaîtront probablement dans la grille mais verrouillés : ils viennent après
+  les capacités natives de la liste complète, au-delà de la taille de la liste gratuite. Bopl² ne lit pas la
+  possession du jeu. La ligne `added 5 powers` seule ne prouve donc pas qu'ils sont sélectionnables.
+- Le nom affiché sous chaque pouvoir dans la grille passe par la table de traduction du jeu, que Bopl² ne modifie
+  pas : il sera probablement vide ou brut.
+- Avec cinq cases de plus, la dernière ligne de la grille pourrait déborder.
 
 ## [1.0.1] — 2026-12-20
 

@@ -384,6 +384,33 @@ namespace Bopl2.Registry
             catch (Exception e) { Plugin.Log.LogWarning("Bopl² registration: free-version check failed: " + e.Message); }
         }
 
+        /// <summary>
+        /// Checks at load that the game can load every power component. Unity reports a component type it cannot
+        /// load only when AddComponent fails ("script could not be instantiated"); loading the types here names the
+        /// cause instead, typically a member of a game interface the build does not implement (1.0.1 lacked
+        /// IPlayerIdHolder.GetPlayerMaterial). Returns false if a power cannot be loaded: Bopl² then stays disabled
+        /// rather than putting powers in the menu that the game cannot create.
+        /// </summary>
+        public static bool CheckPowerTypes()
+        {
+            bool ok = true;
+            foreach (var def in Definitions)
+            {
+                try
+                {
+                    var problem = RegistrationRules.LoadProblem(def.Behaviour, typeof(PowerAbility));
+                    if (problem == null) continue;
+                    ok = false;
+                    Plugin.Log.LogError($"Bopl²: the game cannot load the component of {def.Id} ({def.Behaviour.FullName}): {problem}");
+                }
+                catch (Exception e)
+                {
+                    Plugin.Log.LogWarning($"Bopl²: unexpected error while checking the component of {def.Id}: {e.GetType().Name}: {e.Message}");
+                }
+            }
+            return ok;
+        }
+
         private static void EnsureTemplate(PowerDefinition def, Sprite nativeTemplate)
         {
             if (def.Icon == null) def.Icon = Fx.IconFactory.Build(def.IconResource ?? def.Id, nativeTemplate);
@@ -395,7 +422,9 @@ namespace Bopl2.Registry
                 go.SetActive(false); // instances are activated by the game when cast
                 go.AddComponent<FixTransform>();
                 var ab = go.AddComponent(def.Behaviour) as AbilityMonoBehaviour;
-                if (ab == null) throw new InvalidOperationException("cannot add " + def.Behaviour.Name);
+                if (ab == null)
+                    throw new InvalidOperationException("cannot add " + def.Behaviour.Name +
+                        " (Unity could not instantiate it: see the error just above, and the load-time component check)");
                 ab.OnlyCastableOnGround = def.OnlyCastableOnGround;
                 UnityEngine.Object.DontDestroyOnLoad(go);
                 def.Template = go;

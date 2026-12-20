@@ -6,6 +6,14 @@
 // read, because the game assemblies are never opened), and emits C# stubs whose
 // bodies all throw. The stubs are only ever used as compile-time references.
 //
+// Game interfaces also get the members that plugin types *implement* (a plugin
+// compiled against the real game must implement every member of an interface it
+// declares, or its type does not load). References alone miss a member no plugin
+// calls through the interface: IPlayerIdHolder.GetPlayerMaterial was missed that
+// way, so Bopl² 1.0.1 compiled without it and its abilities failed to load
+// ("script could not be instantiated"). Implementations whose interface cannot be
+// told apart are reported, never guessed.
+//
 //   dotnet run -- <dir-with-plugin-dlls> <out-dir> [overrides-file]
 //
 using System.Text;
@@ -49,6 +57,16 @@ static class Program
 
     static readonly Dictionary<string, TypeInfo> Types = new();
     static readonly HashSet<string> StaticFields = new();
+
+    /// <summary>A plugin type that implements game interfaces, with the methods that can implement them.</summary>
+    sealed class ImplRecord
+    {
+        public string Type;
+        public List<string> GameInterfaces = new();   // TypeInfo.FullName
+        public List<string> OtherInterfaces = new();
+        public List<(MemberInfo member, string explicitInterface)> Methods = new();
+    }
+    static readonly List<ImplRecord> Impls = new();
     static string KeyOf(FieldReference f) => (f.DeclaringType is TypeSpecification ts ? ts.ElementType : f.DeclaringType).FullName + "::" + f.Name;
 
     static int Main(string[] args)
@@ -67,6 +85,7 @@ static class Program
             catch (BadImageFormatException) { }
             catch (Exception e) { Console.Error.WriteLine($"skip {Path.GetFileName(f)}: {e.GetType().Name}"); }
         }
+        AttributeInterfaceImplementations();
         if (args.Length > 2) ApplyOverrides(args[2]);
         Directory.CreateDirectory(args[1]);
         foreach (var scope in Types.Values.Select(t => t.Scope).Distinct().OrderBy(s => s, StringComparer.Ordinal))
@@ -149,6 +168,7 @@ static class Program
                 var it = Touch(i.InterfaceType);
                 if (it != null) it.Interface = true;
             }
+            RecordImplementations(td);
             foreach (var f in td.Fields) Touch(f.FieldType);
             foreach (var m in td.Methods)
             {
@@ -169,7 +189,107 @@ static class Program
         }
     }
 
-    static void AddMethod(TypeInfo owner, MethodReference m)
+    static TypeReference Elem(TypeReference t) => t is TypeSpecification ts ? Elem(ts.ElementType) : t;
+
+    /// <summary>
+    /// True when a signature type could appear in a game interface: game, Unity or base-library types (and generic
+    /// parameters). Types defined by plugins cannot, so a method mentioning one is not a game interface member.
+    /// </summary>
+    static bool GameVisible(TypeReference t)
+    {
+        if (t == null || t is GenericParameter) return true;
+        if (t is GenericInstanceType git && !git.GenericArguments.All(GameVisible)) return false;
+        var e = Elem(t);
+        if (e is GenericParameter) return true;
+        if (e is FunctionPointerType) return false;
+        if (!(e.Scope is AssemblyNameReference a)) return false;   // defined in the plugin's own module
+        return GameAssemblies.Contains(a.Name) || a.Name == "mscorlib" || a.Name == "netstandard"
+            || a.Name.StartsWith("System", StringComparison.Ordinal) || a.Name.StartsWith("UnityEngine", StringComparison.Ordinal)
+            || a.Name.StartsWith("Unity.", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Records, for a plugin type implementing game interfaces, the methods that implement interface members:
+    /// explicit implementations (.override to a game interface method), and implicit ones, which C# emits as
+    /// public virtual final newslot instance methods. Methods whose signature uses the plugin's own types cannot
+    /// belong to a game interface and are skipped.
+    /// </summary>
+    static void RecordImplementations(TypeDefinition td)
+    {
+        var rec = new ImplRecord { Type = td.FullName };
+        foreach (var i in td.Interfaces)
+        {
+            var e = Elem(i.InterfaceType);
+            // A generic game interface is implemented with concrete type arguments, not its own type parameters:
+            // its members cannot be read off the implementation, so it only counts as another candidate.
+            bool generic = i.InterfaceType is GenericInstanceType;
+            if (IsGame(e) && !generic) { var info = Touch(e); if (info != null && !rec.GameInterfaces.Contains(info.FullName)) rec.GameInterfaces.Add(info.FullName); }
+            else rec.OtherInterfaces.Add(i.InterfaceType.FullName);
+        }
+        if (rec.GameInterfaces.Count == 0) return;
+        foreach (var m in td.Methods)
+        {
+            if (m.IsStatic || m.IsConstructor) continue;
+            if (!GameVisible(m.ReturnType) || !m.Parameters.All(p => GameVisible(p.ParameterType))) continue;
+            string explicitIface = null;
+            string explicitName = null;
+            foreach (var o in m.Overrides)
+            {
+                var oe = Elem(o.DeclaringType);
+                if (IsGame(oe) && !(o.DeclaringType is GenericInstanceType)) { explicitIface = Touch(oe)?.FullName; explicitName = o.Name; }
+            }
+            bool implicitImpl = m.IsPublic && m.IsVirtual && m.IsNewSlot && m.IsFinal;
+            if (explicitIface == null && !implicitImpl) continue;
+            var mi = MemberOf(m);
+            if (explicitName != null) { mi.Name = explicitName; mi.Key = KeyOf(mi); }
+            rec.Methods.Add((mi, explicitIface));
+        }
+        if (rec.Methods.Count > 0) Impls.Add(rec);
+    }
+
+    /// <summary>
+    /// Adds implemented members to their game interface: explicit implementations always; an implicit one only when
+    /// the type declares a single interface in all, so that it cannot implement anything else. A member already known
+    /// from references is left as it is. Any other implicit implementation is reported on stderr, never guessed.
+    /// </summary>
+    static void AttributeInterfaceImplementations()
+    {
+        int added = 0;
+        var unclear = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var rec in Impls)
+        {
+            foreach (var (mi, explicitIface) in rec.Methods)
+            {
+                if (explicitIface != null)
+                {
+                    if (Types[explicitIface].Members.TryAdd(mi.Key, Clone(mi, explicitIface))) added++;
+                    continue;
+                }
+                var owners = rec.GameInterfaces.Where(g => Types[g].Members.ContainsKey(mi.Key)).ToList();
+                if (owners.Count > 0) continue; // already known from references
+                if (rec.GameInterfaces.Count == 1 && rec.OtherInterfaces.Count == 0)
+                {
+                    if (Types[rec.GameInterfaces[0]].Members.TryAdd(mi.Key, Clone(mi, rec.GameInterfaces[0]))) added++;
+                }
+                else unclear.Add($"{rec.Type}.{mi.Name}: one of {string.Join(", ", rec.GameInterfaces.Concat(rec.OtherInterfaces))}");
+            }
+        }
+        Console.WriteLine($"interface members added from implementations: {added}");
+        foreach (var u in unclear) Console.Error.WriteLine("unattributed implementation (not added): " + u);
+    }
+
+    static MemberInfo Clone(MemberInfo m, string owner) => new MemberInfo
+    {
+        Name = m.Name, Static = m.Static, ReturnOrFieldType = m.ReturnOrFieldType, GenericArity = m.GenericArity,
+        Params = new List<(string, bool, string)>(m.Params), Key = m.Key, Owner = owner,
+    };
+
+    static string KeyOf(MemberInfo mi) =>
+        "M:" + mi.Name + "`" + mi.GenericArity + "(" + string.Join(",", mi.Params.Select(p => (p.byRef ? "ref " : "") + p.type)) + ")" + (mi.Name.StartsWith("op_") ? mi.ReturnOrFieldType : "");
+
+    static void AddMethod(TypeInfo owner, MethodReference m) => owner.Members.TryAdd(MemberOf(m).Key, MemberOf(m));
+
+    static MemberInfo MemberOf(MethodReference m)
     {
         var def = m.GetElementMethod();
         var mi = new MemberInfo
@@ -188,8 +308,8 @@ static class Program
             if (byRef) pt = ((ByReferenceType)pt).ElementType;
             mi.Params.Add((Cs(pt), byRef, "a" + i++));
         }
-        mi.Key = "M:" + mi.Name + "`" + mi.GenericArity + "(" + string.Join(",", mi.Params.Select(p => (p.byRef ? "ref " : "") + p.type)) + ")" + (mi.Name.StartsWith("op_") ? mi.ReturnOrFieldType : "");
-        owner.Members.TryAdd(mi.Key, mi);
+        mi.Key = KeyOf(mi);
+        return mi;
     }
 
     // ---------------------------------------------------------------- naming
