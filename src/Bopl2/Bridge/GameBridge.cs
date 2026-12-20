@@ -40,11 +40,17 @@ namespace Bopl2.Bridge
         /// <summary>
         /// A body inside a native ability form (Dash, Roll, Rock, Drill, Meteor...): the controller is switched off
         /// while an ability object moves in its place. Detected the way published plugins do it
-        /// (<c>SlimeController.isInAbility</c>; the form is reached through <c>GetActivePlayerCollision</c>).
+        /// (<c>SlimeController.isInAbility</c>; the form is reached through <c>GetActivePlayerCollision</c> or the
+        /// active ability object), and only while that form actually exists: a switched-off body with no live form
+        /// (dead, waiting to be revived) is not part of the round.
         /// </summary>
         public static bool IsInAbilityForm(SlimeController s)
         {
-            try { return s != null && !s.IsDestroyed && s.HasSpawned && s.isInAbility && !IsActive(s); }
+            try
+            {
+                return s != null && !s.IsDestroyed && s.HasSpawned && s.isInAbility && !IsActive(s)
+                       && TryForm(s, out _, out _);
+            }
             catch { return false; }
         }
 
@@ -53,20 +59,20 @@ namespace Bopl2.Bridge
 
         /// <summary>
         /// Where the form of a body in an ability is, and how fast it moves: the form's own PlayerBody if it has
-        /// one, else the transform of the active ability object, else where the body went in.
+        /// one, else the transform of the active ability object. False if no live form exists.
         /// </summary>
-        public static void FormState(SlimeController s, out Vec2 position, out Vec2 velocity)
+        public static bool TryForm(SlimeController s, out Vec2 position, out Vec2 velocity)
         {
-            position = s.body != null ? s.body.position : Vec2.zero;
+            position = Vec2.zero;
             velocity = Vec2.zero;
             try
             {
                 var pc = s.GetActivePlayerCollision();
-                if (pc != null && !pc.IsDestroyed && pc.body != null && pc.body != s.body)
+                if (pc != null && !pc.IsDestroyed && pc.gameObject.activeInHierarchy && pc.body != null && pc.body != s.body)
                 {
                     position = pc.body.position;
                     velocity = pc.body.Velocity;
-                    return;
+                    return true;
                 }
                 var list = s.abilities;
                 for (int i = 0; list != null && i < list.Count; i++)
@@ -75,18 +81,18 @@ namespace Bopl2.Bridge
                     if (a == null || a.IsDestroyed || !a.gameObject.activeInHierarchy) continue;
                     if (a.GetComponent<IAbilityComponent>() == null) continue;
                     var ft = a.GetComponent<FixTransform>();
-                    if (ft != null) { position = ft.position; return; }
+                    if (ft != null) { position = ft.position; return true; }
                 }
             }
             catch { }
+            return false;
         }
 
         /// <summary>Position of a present body for drawing: the form's while in an ability.</summary>
         public static Vec2 PresentPosition(SlimeController s)
         {
             if (IsActive(s)) return s.body.position;
-            FormState(s, out var p, out _);
-            return p;
+            return TryForm(s, out var p, out _) ? p : s.body.position;
         }
 
         public static FV2 SlimeVelocity(SlimeController s)
@@ -219,7 +225,7 @@ namespace Bopl2.Bridge
                 v.InAbility = !IsActive(s);
                 if (v.InAbility)
                 {
-                    FormState(s, out var fp, out var fv);
+                    if (!TryForm(s, out var fp, out var fv)) return false;
                     v.Position = fp.ToFV2();
                     v.Velocity = fv.ToFV2();
                 }

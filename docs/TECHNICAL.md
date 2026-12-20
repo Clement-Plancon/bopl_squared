@@ -147,7 +147,8 @@ CrocAbilities) ; il reste à confirmer en jeu.
 **Corps dans une forme de capacité native.** Pendant Dash, Roulade, Rocher, Foreuse, Météore, etc., le
 `SlimeController` est désactivé et un objet de capacité bouge à sa place (`isInAbility`,
 `GetActivePlayerCollision`). Le pont rapporte quand même ce corps, décrit par sa forme (position et vitesse de son
-`PlayerBody`, sinon du `FixTransform` de la capacité active), avec `SlimeView.InAbility`. Les pouvoirs peuvent
+`PlayerBody`, sinon du `FixTransform` de la capacité active), avec `SlimeView.InAbility`, et seulement tant que
+cette forme existe : un corps désactivé sans forme vivante (mort, en attente de résurrection) n'est pas vu. Les pouvoirs peuvent
 donc le voir et le tuer (Soleil, Fatum, Verre), mais n'écrivent jamais sa vitesse : la forme appartient au jeu.
 Carambole est suspendue (sans perdre de charge) tant que son lanceur est dans une forme. Les écritures de cooldown
 atteignent tout corps qui existe encore, même désactivé.
