@@ -240,7 +240,9 @@ qui ajoute des capacités).
   retiré). L'étape de tests, elle, exécute le code des paquets de test figés par les fichiers de verrouillage
   (cibles MSBuild de xUnit et du Test SDK, analyseurs xUnit, hôte de test).
 - La DLL publiée ne contient aucun chemin de la machine de build : en Release, les chemins des sources du PDB
-  embarqué sont remplacés par `/_/` (`ContinuousIntegrationBuild`, dans `Directory.Build.props`).
+  embarqué sont remplacés par `/_/` (`PathMap` explicite et `ContinuousIntegrationBuild`, dans
+  `Directory.Build.props`, sans dépendre de git). Aucun enregistrement SourceLink n'y est embarqué : il porterait
+  l'URL du dépôt d'origine du clone, si bien que deux clones du même commit donneraient des DLL différentes.
 
 ## 8. Build reproductible
 

@@ -118,8 +118,8 @@ namespace Bopl2.Sim.Powers
             if (casterMoved)
             {
                 // Airborne, the cue ball keeps what the collision leaves it (the emergency brake). On the ground, a
-                // striker that is left almost still keeps its footing and stops dead (it gave its speed away); one
-                // that was rammed is knocked off it.
+                // striker that is left almost still keeps its footing and only its leftover speed along the ground
+                // (under KeepFootingSpeed: it gave the rest away); one that was rammed is knocked off it.
                 if (c.Grounded && cv.SqrLength <= Tuning.Carambole.KeepFootingSpeed * Tuning.Carambole.KeepFootingSpeed)
                 {
                     var t = SurfaceCoord.Tangent(world.View, c.GroundHandle, c.GroundParam);

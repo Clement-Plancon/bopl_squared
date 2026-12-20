@@ -3,11 +3,14 @@
     Build hardening shared by every project of the repository.
       * Lock files pin every package, transitive ones included, by version and content hash
         (packages.lock.json, committed). build.sh restores in locked mode.
-      * Release builds are "CI" builds: source paths in the embedded PDB are mapped to /_/, so the shipped
-        DLL carries neither the builder's directory layout nor anything that differs between machines.
+      * Release builds are "CI" builds: source paths in the embedded PDB are mapped to /_/ explicitly (PathMap,
+        which does not depend on git), and no SourceLink record is embedded (it would carry the clone's remote
+        URL), so the shipped DLL carries neither the builder's directory layout nor the clone's origin.
   -->
   <PropertyGroup>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <ContinuousIntegrationBuild Condition="'$(Configuration)' == 'Release'">true</ContinuousIntegrationBuild>
+    <PathMap Condition="'$(Configuration)' == 'Release'">$(MSBuildThisFileDirectory)=/_/</PathMap>
+    <EnableSourceLink>false</EnableSourceLink>
   </PropertyGroup>
 </Project>

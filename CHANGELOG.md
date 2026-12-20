@@ -21,8 +21,8 @@ Première version.
 - **Carambole** : statut de bille pendant 4 s, avec trois chocs élastiques (restitution 1,1, vitesse de sortie
   plafonnée à 45 u/s). Les chocs touchent les slimes et les objets. Un nouvel appui termine le statut. Le cooldown
   de 7 s commence à la fin du statut, quelle qu'en soit la raison (y compris la mort du lanceur). Dans une forme
-  de capacité native (Dash, Roulade…), la bille est suspendue sans perdre de charge. Un frappeur resté au sol
-  s'arrête net : il a donné son élan.
+  de capacité native (Dash, Roulade…), la bille est suspendue sans perdre de charge. Un frappeur au sol presque
+  arrêté par le choc garde l'appui et ne conserve que le reste de sa vitesse le long du sol (moins de 4 u/s).
 - **Verre** : vitrifie pour 6 s la plateforme visée (portée 14 u). Le seuil de bris suit la surface touchée : c'est
   1,18 fois le plus fort impact que le slime puisse produire seul contre elle (chute terminale réelle sur un
   dessus, saut contre un plafond, course ou saut mural contre un côté, mélange des deux sur un coin), et au moins
