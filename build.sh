@@ -9,9 +9,10 @@
 #   ALLOW_DIRTY=1 ./build.sh   development build from a working tree with uncommitted changes (never for a
 #                              release: the package then records "-dirty" next to the commit)
 #
-# Requirements: .NET SDK 8+, Python 3 with numpy and pillow. Nothing is downloaded at run time by the mod
-# itself; this script only fetches NuGet packages (Unity/BepInEx reference assemblies, xunit) during the build,
-# from the two feeds of NuGet.config, at the exact versions and content hashes of the committed lock files.
+# Requirements: a git clone of the repository with git on PATH, .NET SDK 8+, Python 3 with numpy and pillow.
+# Nothing is downloaded at run time by the mod itself; this script only fetches NuGet packages (Unity/BepInEx
+# reference assemblies, the xUnit test stack) during the build, from the two feeds of NuGet.config, at the exact
+# versions and content hashes of the committed lock files.
 set -euo pipefail
 cd "$(dirname "$0")"
 VERSION=1.0.0
@@ -20,7 +21,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 echo "== source"
 COMMIT=$(git rev-parse HEAD)
 DIRTY=""
-if [[ -n "$(git status --porcelain)" ]]; then
+if [[ -n "$(git status --porcelain --untracked-files=all)" ]]; then
   if [[ "${ALLOW_DIRTY:-}" != "1" ]]; then
     echo "error: the working tree has uncommitted changes; commit them (or ALLOW_DIRTY=1 for a dev build)." >&2
     git status --short >&2
@@ -35,23 +36,32 @@ python3 tools/assetgen/fxgen.py
 python3 tools/assetgen/icongen.py
 python3 tools/assetgen/sfxgen.py
 # The generators are deterministic: regenerating must reproduce the committed assets bit for bit.
-if [[ -z "$DIRTY" ]] && ! git diff --quiet -- assets packaging; then
+# (untracked files count too: the plugin embeds every file of assets/icons, assets/sfx and assets/fx.)
+if [[ -z "$DIRTY" && -n "$(git status --porcelain --untracked-files=all -- assets packaging)" ]]; then
   echo "error: regenerated assets differ from the committed ones:" >&2
-  git diff --stat -- assets packaging >&2
+  git status --short --untracked-files=all -- assets packaging >&2
   exit 1
 fi
 
 echo "== restore (locked)"
 GAME_ARGS=()
-if [[ -n "${BOPL_GAME_DIR:-}" ]]; then GAME_ARGS=(-p:BoplGameDir="$BOPL_GAME_DIR"); fi
+if [[ -n "${BOPL_GAME_DIR:-}" ]]; then
+  # The project silently falls back to the stubs when the game's assembly is not found: refuse that here, so
+  # BUILDINFO never claims a build against the game that did not happen.
+  if [[ ! -f "$BOPL_GAME_DIR/BoplBattle_Data/Managed/Assembly-CSharp.dll" ]]; then
+    echo "error: $BOPL_GAME_DIR/BoplBattle_Data/Managed/Assembly-CSharp.dll not found (BOPL_GAME_DIR)." >&2
+    exit 1
+  fi
+  GAME_ARGS=(-p:BoplGameDir="$BOPL_GAME_DIR")
+fi
 dotnet restore tests/Bopl2.Simulation.Tests --locked-mode
-dotnet restore src/Bopl2 --locked-mode "${GAME_ARGS[@]}"
+dotnet restore src/Bopl2 --locked-mode ${GAME_ARGS[@]+"${GAME_ARGS[@]}"}
 
 echo "== tests"
 dotnet test tests/Bopl2.Simulation.Tests -c Release --nologo --no-restore
 
 echo "== plugin"
-dotnet build src/Bopl2 -c Release --nologo --no-restore "${GAME_ARGS[@]}"
+dotnet build src/Bopl2 -c Release --nologo --no-restore ${GAME_ARGS[@]+"${GAME_ARGS[@]}"}
 
 echo "== package"
 STAGE=dist/stage

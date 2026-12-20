@@ -13,7 +13,7 @@ le pipeline de build et l'état réel des tests de Bopl² 1.0.0.
 | Patching | HarmonyX (fourni par BepInEx 5) | — |
 | Cible de compilation | `netstandard2.1`, C# 9 | `src/Bopl2/Bopl2.csproj` |
 | Gestionnaire de mods | Thunderstore Mod Manager / r2modman (ZIP standard Thunderstore) | `build.sh`, `tools/package.py` |
-| Outils de build | .NET SDK 8+, Python 3 avec `numpy` et `pillow` | `build.sh` |
+| Outils de build | git (dans un clone du dépôt), .NET SDK 8+, Python 3 avec `numpy` et `pillow` | `build.sh` |
 
 Les types du jeu (`Updater`, `SlimeController`, `PlayerPhysics`, `StickyRoundedRectangle`, `BoplFixedMath.Fix`…)
 viennent d'`Assembly-CSharp.dll`. Pour compiler sans le jeu installé, le dépôt contient des **stubs de signatures**
@@ -229,12 +229,16 @@ qui ajoute des capacités).
   faire apparaître, ni tuer, ni modifier quoi que ce soit.
 - Les assets sont tous générés par le code de `tools/assetgen` (aucune ressource tierce). Licence : MIT
   (`LICENSE`).
-- Le build ne télécharge que des paquets NuGet de référence (assemblies de Unity et de BepInEx, xUnit). `NuGet.config`
+- Le build ne télécharge que des paquets NuGet : les assemblies de référence de Unity et de BepInEx (avec leurs
+  dépendances : HarmonyX, MonoMod, Mono.Cecil…) et la pile de test (xUnit, Microsoft.NET.Test.Sdk et leurs
+  dépendances). `NuGet.config`
   efface toute source configurée sur la machine (`<clear/>`) et associe chaque paquet à une seule source
   (`packageSourceMapping` : BepInEx et Unity depuis le flux BepInEx, tout le reste depuis nuget.org). Les fichiers
   `packages.lock.json` versionnés figent chaque paquet, dépendances transitives comprises, par version et par
-  empreinte de contenu ; `build.sh` restaure en mode verrouillé. Aucun paquet n'exécute de code pendant le build
-  (l'ancien `BepInEx.PluginInfoProps`, inutilisé, a été retiré).
+  empreinte de contenu ; `build.sh` restaure en mode verrouillé. La compilation du plugin n'importe aucune logique
+  de build venue d'un paquet (`IncludeAssets="compile"` ; l'ancien `BepInEx.PluginInfoProps`, inutilisé, a été
+  retiré). L'étape de tests, elle, exécute le code des paquets de test figés par les fichiers de verrouillage
+  (cibles MSBuild de xUnit et du Test SDK, analyseurs xUnit, hôte de test).
 - La DLL publiée ne contient aucun chemin de la machine de build : en Release, les chemins des sources du PDB
   embarqué sont remplacés par `/_/` (`ContinuousIntegrationBuild`, dans `Directory.Build.props`).
 

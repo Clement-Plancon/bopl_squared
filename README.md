@@ -58,7 +58,8 @@ dans ce dépôt, et tous les assets (icônes, textures, sons) sont générés pa
 ```
 
 Ce script génère les assets, lance les tests et compile le plugin, puis produit `dist/Bopl2-1.0.0.zip` (voir
-[`docs/TECHNICAL.md`](docs/TECHNICAL.md)). Il faut le .NET SDK 8+ et Python 3 avec numpy et pillow.
+[`docs/TECHNICAL.md`](docs/TECHNICAL.md)). Il faut un clone git du dépôt (pas une archive des sources), git, le .NET SDK 8+ et Python 3 avec numpy et
+pillow.
 
 Documentation : [game design](docs/GAME_DESIGN.md) · [synergies](docs/SYNERGY_MATRIX.md) ·
 [direction artistique et sonore](docs/design/02_art_and_audio.md) · [analyse des pouvoirs natifs](docs/design/01_native_analysis.md)
