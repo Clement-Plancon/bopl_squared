@@ -37,10 +37,13 @@ namespace Bopl2.Audio
             public string LoopKey;
             public float FadeOut = -1f;
             public float FadeSpeed;
+            /// <summary>0..1 ramp applied when a loop starts (a loop file cannot carry its own fade-in).</summary>
+            public float FadeIn = 1f;
             public int Priority;
         }
 
         private const int VoiceCount = 20;
+        private const float LoopFadeIn = 0.04f;
         private static Sfx instance;
         private readonly Dictionary<string, Spec> specs = new Dictionary<string, Spec>();
         private readonly List<Voice> voices = new List<Voice>();
@@ -179,20 +182,22 @@ namespace Bopl2.Audio
             else voice = free ?? (weakest != null && weakest.Priority <= priority ? weakest : null);
             if (voice == null) return;
 
-            // Smooth ducking: 1 voice -> 1.0, 6 -> ~0.78, 12 -> ~0.62.
-            float duck = 1f / Mathf.Sqrt(1f + playing * 0.1f);
+            // Smooth ducking keeps headroom when many sounds pile up (measured worst case: 23 one-shots in 1.2 s
+            // plus three loops): 1 voice -> 1.0, 6 -> ~0.70, 12 -> ~0.55.
+            float duck = 1f / Mathf.Sqrt(1f + playing * 0.19f);
             spec.LastPlay = now;
             voice.Id = id;
             voice.LoopKey = loopKey;
             voice.Priority = priority;
             voice.StartTime = now;
             voice.FadeOut = -1f;
+            voice.FadeIn = loopKey != null ? 0f : 1f;
             voice.BaseGain = volume * spec.Gain * duck;
             voice.Src.clip = spec.Clip;
             voice.Src.loop = loopKey != null;
             voice.Src.pitch = pitch;
             voice.Src.panStereo = PanFor(worldX);
-            voice.Src.volume = voice.BaseGain * OutputGain();
+            voice.Src.volume = voice.BaseGain * OutputGain() * voice.FadeIn;
             voice.Src.Play();
             if (loopKey != null) loops[loopKey] = voice;
         }
@@ -204,13 +209,14 @@ namespace Bopl2.Audio
             foreach (var v in voices)
             {
                 if (v.Src == null || !v.Src.isPlaying) continue;
+                if (v.FadeIn < 1f) v.FadeIn = Mathf.Min(1f, v.FadeIn + dt / LoopFadeIn);
                 if (v.FadeOut >= 0f)
                 {
                     v.FadeOut -= v.FadeSpeed * dt;
                     if (v.FadeOut <= 0f) { v.Src.Stop(); v.LoopKey = null; continue; }
-                    v.Src.volume = v.BaseGain * g * v.FadeOut;
+                    v.Src.volume = v.BaseGain * g * v.FadeOut * v.FadeIn;
                 }
-                else v.Src.volume = v.BaseGain * g;
+                else v.Src.volume = v.BaseGain * g * v.FadeIn;
             }
         }
     }

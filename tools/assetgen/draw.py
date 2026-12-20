@@ -64,25 +64,40 @@ class Canvas:
         out[ys, xs] = sdf[yd, xd]
         return out
 
-    def image(self):
-        a = np.clip(self.a, 0, 1)
-        rgb = np.where(a[..., None] > 1e-6, self.rgb / np.maximum(a[..., None], 1e-6), 0)
-        img = np.zeros((self.h, self.w, 4), np.uint8)
+    def shifted(self, sdf, dx, dy):
+        """The field `sdf` moved by (dx, dy) normalised units (rounded to whole pixels; y up)."""
+        return self._shift(sdf, dx, dy)
+
+    def image(self, ss=1):
+        """The canvas as an RGBA image. With `ss` > 1 the canvas is treated as supersampled: it is box-filtered
+        down by that integer factor in premultiplied space (clean edges, no dark fringes, deterministic)."""
+        rgb, a = self.rgb, self.a
+        if ss > 1:
+            h, w = self.h // ss, self.w // ss
+            rgb = rgb[:h * ss, :w * ss].reshape(h, ss, w, ss, 3).mean(axis=(1, 3))
+            a = a[:h * ss, :w * ss].reshape(h, ss, w, ss).mean(axis=(1, 3))
+        a = np.clip(a, 0, 1)
+        rgb = np.where(a[..., None] > 1e-6, rgb / np.maximum(a[..., None], 1e-6), 0)
+        img = np.zeros(a.shape + (4,), np.uint8)
         img[..., :3] = (np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8)
         img[..., 3] = (a * 255 + 0.5).astype(np.uint8)
         return Image.fromarray(img, "RGBA")
 
-    def save(self, path):
-        self.image().save(path, optimize=True)
+    def save(self, path, ss=1):
+        self.image(ss).save(path, optimize=True)
 
     # -- shapes (return signed distance fields) --------------------------------------------------
     def circle(self, cx, cy, r):
         return np.hypot(self.x - cx, self.y - cy) - r
 
-    def ellipse(self, cx, cy, rx, ry, angle=0.0):
+    def ellipse(self, cx, cy, rx, ry, angle=0.0, precise=False):
         x, y = self._local(cx, cy, angle)
-        # Approximate distance (exact on the axes, good enough for icon work).
         k = np.hypot(x / rx, y / ry)
+        if precise:
+            # First-order distance k(k-1)/|grad k|: an even outline width all around, even for flat ellipses.
+            g = np.hypot(x / (rx * rx), y / (ry * ry))
+            return k * (k - 1) / np.maximum(g, 1e-9)
+        # Approximate distance (exact on the minor axis, good enough for icon work).
         return (k - 1) * np.minimum(rx, ry)
 
     def box(self, cx, cy, hw, hh, r=0.0, angle=0.0):
@@ -144,6 +159,38 @@ class Canvas:
             a = rot + math.pi / 2 + i * math.pi / n
             pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
         return self.polygon(pts)
+
+    def ring(self, cx, cy, r, width):
+        """A full circular band of the given width centred on radius r."""
+        return np.abs(np.hypot(self.x - cx, self.y - cy) - r) - width / 2
+
+    def lens(self, cx, cy, hw, hh, angle=0.0):
+        """Almond (vesica) shape with pointed ends at (+-hw, 0) and half-height hh: two intersecting circles."""
+        x, y = self._local(cx, cy, angle)
+        c = (hw * hw - hh * hh) / (2 * hh)  # circle centres sit at (0, +-c)
+        r = c + hh
+        return np.maximum(np.hypot(x, y - c), np.hypot(x, y + c)) - r
+
+    def tapered(self, ax, ay, r1, bx, by, r2):
+        """Exact distance to an uneven capsule: a disc of radius r1 at A joined to a disc of radius r2 at B by
+        their common tangents (teardrops, tapered strokes, rays). Requires |r1 - r2| < |AB|."""
+        h = max(math.hypot(bx - ax, by - ay), 1e-9)
+        ux, uy = (bx - ax) / h, (by - ay) / h  # local +y axis
+        px, py = self.x - ax, self.y - ay
+        ly = px * ux + py * uy
+        lx = np.abs(px * uy - py * ux)
+        b = (r1 - r2) / h
+        a = math.sqrt(max(1.0 - b * b, 0.0))
+        k = -b * lx + a * ly
+        return np.where(k < 0, np.hypot(lx, ly) - r1,
+                        np.where(k > a * h, np.hypot(lx, ly - h) - r2, lx * a + ly * b - r1))
+
+    def triangle(self, a, b, c):
+        return self.polygon([a, b, c])
+
+    def capsules(self, pts, r):
+        """Union of round-capped segments through `pts` (alias of polyline, for readability)."""
+        return self.polyline(pts, r)
 
     def _local(self, cx, cy, angle):
         x, y = self.x - cx, self.y - cy

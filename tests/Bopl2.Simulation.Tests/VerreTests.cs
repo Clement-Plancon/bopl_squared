@@ -61,7 +61,8 @@ namespace Bopl2.Simulation.Tests
             Assert.True(lobbed.Alive);
             Assert.True(lobbed.Grounded);
             var cues = a.Drain();
-            Assert.Contains(cues, e => e.Cue == GlassPane.CueShatter);
+            // The shatter cue names the victim (its shards take the victim's colour), not the caster.
+            Assert.Contains(cues, e => e.Cue == GlassPane.CueShatter && e.PlayerId == thrown.PlayerId);
             Assert.Contains(cues, e => e.Cue == GlassPane.CueCrack);
         }
 

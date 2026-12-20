@@ -172,5 +172,25 @@ namespace Bopl2.Simulation.Tests
             Assert.Equal(CastResult.Cooldown, world.Cast(new CastCommand { Kind = (PowerKind)12 }));
             Assert.Empty(world.Effects);
         }
+
+        [Fact]
+        public void Slime_snapshots_are_only_refreshed_inside_a_game_tick()
+        {
+            // The presentation layer runs at the frame rate and may look at the world between game ticks: that must
+            // never change what the simulation sees on its next tick.
+            var a = new TestArena();
+            var p = a.Platform(0, 20, 0);
+            var s = a.Stand(p, 1, 5);
+            a.Step();
+            Assert.Equal(F.FromInt(5), a.World.Slimes[0].Position.X);
+
+            a.World.SimulationOpen = false;          // between ticks
+            a.Game.TickValue++;
+            s.Pos = new FV2(F.FromInt(9), s.Pos.Y);
+            Assert.Equal(F.FromInt(5), a.World.Slimes[0].Position.X);   // stale on purpose
+
+            a.World.SimulationOpen = true;           // the next game tick
+            Assert.Equal(F.FromInt(9), a.World.Slimes[0].Position.X);
+        }
     }
 }
