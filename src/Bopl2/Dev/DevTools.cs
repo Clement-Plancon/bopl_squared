@@ -73,15 +73,16 @@ namespace Bopl2.Dev
             public FxBatch Batch;
             private static readonly Color Col = new Color(1f, 1f, 1f, 0.55f);
 
+            // Exact strokes (not atlas sprites, whose drawn radius is a fraction of the quad): the overlay shows the
+            // gameplay shapes at their true size.
             public void Circle(FV2 center, F radius)
             {
-                float r = radius.ToFloat();
-                Batch.Quad(FxLayer.Front, FxShape.Ring, center.ToVector2(), r * 2f, 0f, Col);
+                FxDraw.Circle(Batch, FxLayer.Front, center.ToVector2(), radius.ToFloat(), 0.05f, Col, 48);
             }
 
             public void Line(FV2 a, FV2 b)
             {
-                Batch.Segment(FxLayer.Front, FxShape.Streak, a.ToVector2(), b.ToVector2(), 0.08f, Col);
+                Batch.Line(FxLayer.Front, a.ToVector2(), b.ToVector2(), 0.06f, Col);
             }
         }
     }

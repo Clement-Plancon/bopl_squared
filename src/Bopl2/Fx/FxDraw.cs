@@ -174,13 +174,25 @@ namespace Bopl2.Fx
             try { return (float)p.Circumference(); } catch { return 0f; }
         }
 
+        /// <summary>
+        /// The game measures a point of the outline as a fraction of the loop in [0, 1); presenters, like the
+        /// simulation, speak in arc length. Same conversion as <c>SurfaceCoord</c>, in floats (presentation only).
+        /// </summary>
+        private static float Fraction(StickyRoundedRectangle p, float arc)
+        {
+            float per = (float)p.Circumference();
+            if (!(per > 0f)) return 0f;
+            float f = Mathf.Repeat(arc, per) / per;
+            return f >= 1f ? 0f : f;
+        }
+
         public static Vector2 Point(int handle, float param, float lift)
         {
             var p = Platform(handle);
             if (p == null) return Vector2.zero;
             try
             {
-                var v = p.PositionFromLocalPlayerPos((Fix)param, Fix.Zero);
+                var v = p.PositionFromLocalPlayerPos((Fix)Fraction(p, param), Fix.Zero);
                 var basePt = new Vector2((float)v.x, (float)v.y);
                 if (lift == 0f) return basePt;
                 return basePt + Normal(handle, param) * lift;
@@ -195,8 +207,8 @@ namespace Bopl2.Fx
             if (p == null) return Vector2.up;
             try
             {
-                var a = p.PositionFromLocalPlayerPos((Fix)(param - 0.05f), Fix.Zero);
-                var b = p.PositionFromLocalPlayerPos((Fix)(param + 0.05f), Fix.Zero);
+                var a = p.PositionFromLocalPlayerPos((Fix)Fraction(p, param - 0.05f), Fix.Zero);
+                var b = p.PositionFromLocalPlayerPos((Fix)Fraction(p, param + 0.05f), Fix.Zero);
                 var t = new Vector2((float)(b.x - a.x), (float)(b.y - a.y));
                 if (t.sqrMagnitude < 1e-8f) return Vector2.up;
                 t.Normalize();
@@ -231,14 +243,36 @@ namespace Bopl2.Fx
     /// <summary>Live positions of slime bodies for drawing (read from the game, never from the simulation cache).</summary>
     internal static class FxSlimes
     {
+        // Drawing only: a per-frame table built from the game's update list, never a simulation cache.
+        private static readonly Dictionary<int, SlimeController> table = new Dictionary<int, SlimeController>();
+        private static int tableFrame = -1;
+
+        private static SlimeController Slime(int handle)
+        {
+            if (Time.frameCount != tableFrame)
+            {
+                tableFrame = Time.frameCount;
+                table.Clear();
+                try
+                {
+                    var ups = Updater.updatables;
+                    for (int i = 0; ups != null && i < ups.Count; i++)
+                        if (ups[i] is SlimeController s && GameBridge.IsPresent(s)) table[s.HierarchyNumber] = s;
+                }
+                catch { }
+            }
+            return table.TryGetValue(handle, out var r) && r != null && !r.IsDestroyed ? r : null;
+        }
+
+        /// <summary>Where a present slime body is drawn (its form's position while in an ability).</summary>
         public static bool Position(int handle, out Vector2 pos)
         {
             pos = default;
             try
             {
-                var s = GameBridge.SlimeByHandleForPresentation(handle);
+                var s = Slime(handle);
                 if (s == null) return false;
-                var p = s.body.position;
+                var p = GameBridge.PresentPosition(s);
                 pos = new Vector2((float)p.x, (float)p.y);
                 return true;
             }
@@ -250,7 +284,7 @@ namespace Bopl2.Fx
         {
             try
             {
-                var s = GameBridge.SlimeByHandleForPresentation(handle);
+                var s = Slime(handle);
                 if (s == null || s.playerPhysics == null) return fallback;
                 return (float)s.playerPhysics.radius;
             }

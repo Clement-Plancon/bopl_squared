@@ -36,8 +36,15 @@ namespace Bopl2.Registry
         };
 
         public static bool Injected { get; private set; }
+        /// <summary>True after an injection failed: Bopl² then stays out of the list for the whole session (no
+        /// half-registered set, no retry loop, one error in the log).</summary>
+        public static bool Failed { get; private set; }
         private static int lastAttemptFrame = -1000;
+        private static int pollCount;
         private static NamedSpriteList injectedInto;
+        // The list is polled every 30 frames while it cannot be found: about ten minutes, then the menus' own
+        // hooks (AbilityGrid / SelectAbility Awake) are the only remaining triggers.
+        private const int MaxPolls = 1200;
 
         static PowerRegistry()
         {
@@ -75,15 +82,23 @@ namespace Bopl2.Registry
         /// <summary>Called every frame by the plugin until injection succeeded; cheap afterwards.</summary>
         public static void TickInjection()
         {
-            if (Injected && injectedInto != null) return;
+            if (Failed || (Injected && injectedInto != null)) return;
+            if (pollCount >= MaxPolls) return;
             if (Time.frameCount - lastAttemptFrame < 30) return;
             lastAttemptFrame = Time.frameCount;
+            if (++pollCount == MaxPolls)
+                Plugin.Log.LogWarning("Bopl²: the game's ability list was not found yet; waiting for the ability menus.");
             TryInject();
         }
 
+        /// <summary>
+        /// Appends every Bopl² entry to the master list, all at once or not at all: icons and templates are built
+        /// first, and the list is only touched once every one of them exists. Any failure is reported once and
+        /// disables Bopl² for the session.
+        /// </summary>
         public static void TryInject()
         {
-            if (!Plugin.Healthy) return;
+            if (!Plugin.Healthy || Failed) return;
             try
             {
                 var list = MasterList();
@@ -91,36 +106,46 @@ namespace Bopl2.Registry
                 Sprite template = null;
                 int dash = list.IndexOf("Dash");
                 if (dash >= 0) template = list.sprites[dash].sprite;
-                int added = 0;
+                var pending = new List<NamedSprite>(Definitions.Count);
                 foreach (var def in Definitions)
                 {
                     if (list.IndexOf(def.Id) >= 0) continue;
                     EnsureTemplate(def, template);
-                    list.sprites.Add(new NamedSprite(def.Id, def.Icon, def.Template, def.Offensive));
-                    added++;
+                    pending.Add(new NamedSprite(def.Id, def.Icon, def.Template, def.Offensive));
                 }
+                list.sprites.AddRange(pending);
                 injectedInto = list;
                 Injected = true;
-                if (added > 0) Plugin.Log.LogInfo($"Bopl²: added {added} powers to the ability list ({list.sprites.Count} entries).");
+                if (pending.Count > 0) Plugin.Log.LogInfo($"Bopl²: added {pending.Count} powers to the ability list ({list.sprites.Count} entries).");
             }
             catch (Exception e)
             {
-                Injected = true; // do not spam; the error is reported once
-                Plugin.Log.LogError("Bopl²: could not add powers to the ability list: " + e);
+                Failed = true;
+                Plugin.Log.LogError("Bopl²: could not add powers to the ability list; Bopl² stays disabled this session: " + e);
             }
         }
 
         private static void EnsureTemplate(PowerDefinition def, Sprite nativeTemplate)
         {
             if (def.Icon == null) def.Icon = Fx.IconFactory.Build(def.IconResource ?? def.Id, nativeTemplate);
+            if (def.Icon == null) throw new InvalidOperationException("no icon for " + def.Id);
             if (def.Template != null) return;
             var go = new GameObject("Bopl2_" + def.Id);
-            go.SetActive(false); // instances are activated by the game when cast
-            UnityEngine.Object.DontDestroyOnLoad(go);
-            go.AddComponent<FixTransform>();
-            var ab = (AbilityMonoBehaviour)go.AddComponent(def.Behaviour);
-            ab.OnlyCastableOnGround = def.OnlyCastableOnGround;
-            def.Template = go;
+            try
+            {
+                go.SetActive(false); // instances are activated by the game when cast
+                go.AddComponent<FixTransform>();
+                var ab = go.AddComponent(def.Behaviour) as AbilityMonoBehaviour;
+                if (ab == null) throw new InvalidOperationException("cannot add " + def.Behaviour.Name);
+                ab.OnlyCastableOnGround = def.OnlyCastableOnGround;
+                UnityEngine.Object.DontDestroyOnLoad(go);
+                def.Template = go;
+            }
+            catch
+            {
+                UnityEngine.Object.Destroy(go);
+                throw;
+            }
         }
 
         public static bool IsBopl2Icon(Sprite s)
@@ -137,14 +162,14 @@ namespace Bopl2.Registry
     internal static class AbilityGrid_Awake_Patch
     {
         [HarmonyPrefix]
-        private static void Prefix() { if (!PowerRegistry.Injected) PowerRegistry.TryInject(); }
+        private static void Prefix() { if (!PowerRegistry.Injected && !PowerRegistry.Failed) PowerRegistry.TryInject(); }
     }
 
     [HarmonyPatch(typeof(SelectAbility), "Awake")]
     internal static class SelectAbility_Awake_Patch
     {
         [HarmonyPrefix]
-        private static void Prefix() { if (!PowerRegistry.Injected) PowerRegistry.TryInject(); }
+        private static void Prefix() { if (!PowerRegistry.Injected && !PowerRegistry.Failed) PowerRegistry.TryInject(); }
     }
 
     /// <summary>
@@ -152,17 +177,17 @@ namespace Bopl2.Registry
     /// sprite. Our icons are laid out exactly like a native icon, so the native extents are restored on them
     /// (other mods sometimes zero them for custom sprites).
     /// </summary>
-    [HarmonyPatch(typeof(AbilityReadyIndicator), "SetSprite")]
+    [HarmonyPatch(typeof(AbilityReadyIndicator), "SetSprite", new[] { typeof(Sprite), typeof(bool) })]
     internal static class AbilityReadyIndicator_SetSprite_Patch
     {
         private static readonly Vector4 NativeExtents = new Vector4(0.04882813f, 0.04882813f, 0.08300781f, 0.9287109f);
 
         [HarmonyPostfix]
-        private static void Postfix(AbilityReadyIndicator __instance, Sprite sprite)
+        private static void Postfix(AbilityReadyIndicator __instance, Sprite __0)
         {
             try
             {
-                if (!PowerRegistry.IsBopl2Icon(sprite)) return;
+                if (!PowerRegistry.IsBopl2Icon(__0)) return;
                 var ren = __instance.GetSpriteRen();
                 if (ren != null && ren.material != null && ren.material.HasProperty("_CircleExtents"))
                     ren.material.SetVector("_CircleExtents", NativeExtents);

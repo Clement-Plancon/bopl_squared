@@ -19,8 +19,6 @@ namespace Bopl2.Bridge
     /// </summary>
     internal static class GameBridge
     {
-        private static readonly List<SlimeController> slimes = new List<SlimeController>();
-        private static readonly List<SlimeController> scratch = new List<SlimeController>();
         private static PhysicsParent[] hitBuffer = new PhysicsParent[96];
         private static Explosion explosionPrefab;
         private static bool explosionSearched;
@@ -33,50 +31,62 @@ namespace Bopl2.Bridge
             catch { return null; }
         }
 
-        public static void RegisterSlime(SlimeController s)
-        {
-            if (s != null && !slimes.Contains(s)) slimes.Add(s);
-        }
-
-        /// <summary>All live slime bodies (players and their clones) in deterministic order.</summary>
-        public static List<SlimeController> Slimes()
-        {
-            scratch.Clear();
-            for (int i = slimes.Count - 1; i >= 0; i--)
-            {
-                var s = slimes[i];
-                if (s == null || s.IsDestroyed) { slimes.RemoveAt(i); continue; }
-                if (IsActive(s)) scratch.Add(s);
-            }
-            scratch.Sort((a, b) =>
-            {
-                int c = a.playerNumber.CompareTo(b.playerNumber);
-                return c != 0 ? c : a.HierarchyNumber.CompareTo(b.HierarchyNumber);
-            });
-            return scratch;
-        }
-
         public static bool IsActive(SlimeController s)
         {
             return s != null && !s.IsDestroyed && s.gameObject.activeInHierarchy && s.HasSpawned
                    && s.body != null && s.body.simulated;
         }
 
-        public static SlimeController SlimeByHandle(int handle)
+        /// <summary>
+        /// A body inside a native ability form (Dash, Roll, Rock, Drill, Meteor...): the controller is switched off
+        /// while an ability object moves in its place. Detected the way published plugins do it
+        /// (<c>SlimeController.isInAbility</c>; the form is reached through <c>GetActivePlayerCollision</c>).
+        /// </summary>
+        public static bool IsInAbilityForm(SlimeController s)
         {
-            foreach (var s in Slimes()) if (s.HierarchyNumber == handle) return s;
-            return null;
+            try { return s != null && !s.IsDestroyed && s.HasSpawned && s.isInAbility && !IsActive(s); }
+            catch { return false; }
         }
 
-        /// <summary>Lookup for drawing only: reads the registration list without touching any simulation cache.</summary>
-        public static SlimeController SlimeByHandleForPresentation(int handle)
+        /// <summary>Part of the round right now: active, or inside an ability form.</summary>
+        public static bool IsPresent(SlimeController s) => IsActive(s) || IsInAbilityForm(s);
+
+        /// <summary>
+        /// Where the form of a body in an ability is, and how fast it moves: the form's own PlayerBody if it has
+        /// one, else the transform of the active ability object, else where the body went in.
+        /// </summary>
+        public static void FormState(SlimeController s, out Vec2 position, out Vec2 velocity)
         {
-            for (int i = 0; i < slimes.Count; i++)
+            position = s.body != null ? s.body.position : Vec2.zero;
+            velocity = Vec2.zero;
+            try
             {
-                var s = slimes[i];
-                if (s != null && !s.IsDestroyed && s.HierarchyNumber == handle && IsActive(s)) return s;
+                var pc = s.GetActivePlayerCollision();
+                if (pc != null && !pc.IsDestroyed && pc.body != null && pc.body != s.body)
+                {
+                    position = pc.body.position;
+                    velocity = pc.body.Velocity;
+                    return;
+                }
+                var list = s.abilities;
+                for (int i = 0; list != null && i < list.Count; i++)
+                {
+                    var a = list[i];
+                    if (a == null || a.IsDestroyed || !a.gameObject.activeInHierarchy) continue;
+                    if (a.GetComponent<IAbilityComponent>() == null) continue;
+                    var ft = a.GetComponent<FixTransform>();
+                    if (ft != null) { position = ft.position; return; }
+                }
             }
-            return null;
+            catch { }
+        }
+
+        /// <summary>Position of a present body for drawing: the form's while in an ability.</summary>
+        public static Vec2 PresentPosition(SlimeController s)
+        {
+            if (IsActive(s)) return s.body.position;
+            FormState(s, out var p, out _);
+            return p;
         }
 
         public static FV2 SlimeVelocity(SlimeController s)
@@ -189,7 +199,10 @@ namespace Bopl2.Bridge
             into.Sort((a, b) => a.HierarchyNumber.CompareTo(b.HierarchyNumber));
         }
 
-        /// <summary>Fills a simulation snapshot of a slime body. Returns false if the body is not usable.</summary>
+        /// <summary>
+        /// Fills a simulation snapshot of a present slime body (see <see cref="IsPresent"/>). Returns false if the
+        /// body is not usable. A body in an ability form is described by its form, never grounded.
+        /// </summary>
         public static bool Describe(SlimeController s, ref SlimeView v)
         {
             try
@@ -199,13 +212,23 @@ namespace Bopl2.Bridge
                 var p = PlayerById(v.PlayerId);
                 v.Team = p != null ? p.Team : v.PlayerId;
                 v.Scale = p != null ? p.Scale.ToF() : F.One;
-                v.Position = s.body.position.ToFV2();
-                v.Velocity = SlimeVelocity(s);
                 v.Radius = SlimeRadius(s);
                 v.Grounded = false;
                 v.GroundHandle = -1;
                 v.GroundNormal = FV2.Up;
-                if (s.playerPhysics != null && s.playerPhysics.IsGrounded())
+                v.InAbility = !IsActive(s);
+                if (v.InAbility)
+                {
+                    FormState(s, out var fp, out var fv);
+                    v.Position = fp.ToFV2();
+                    v.Velocity = fv.ToFV2();
+                }
+                else
+                {
+                    v.Position = s.body.position.ToFV2();
+                    v.Velocity = SlimeVelocity(s);
+                }
+                if (!v.InAbility && s.playerPhysics != null && s.playerPhysics.IsGrounded())
                 {
                     var g = s.playerPhysics.getAttachedGround();
                     if (g != null && !g.IsDestroyed)
@@ -213,10 +236,12 @@ namespace Bopl2.Bridge
                         v.Grounded = true;
                         v.GroundHandle = g.HierarchyNumber;
                         v.GroundNormal = g.currentNormal(s.body).ToFV2().NormalizedOr(FV2.Up);
-                        v.GroundParam = g.LocalPlayerPosFromPos(s.body.position, Fix.Zero).ToF();
+                        // The game measures the outline as a fraction of the loop; the simulation in arc length.
+                        F perimeter = g.Circumference().ToF();
+                        v.GroundParam = SurfaceCoord.ToArc(g.LocalPlayerPosFromPos(s.body.position, Fix.Zero).ToF(), perimeter);
                         // groundedSpeed is signed along forwardsDirection(); express it along increasing arc length.
                         var fwd = g.forwardsDirection(s.body).ToFV2();
-                        var tangent = SurfaceTangent(g, v.GroundParam);
+                        var tangent = SurfaceTangent(g, v.GroundParam, perimeter);
                         F speed = s.playerPhysics.groundedSpeed.ToF();
                         v.GroundSpeed = FV2.Dot(fwd, tangent) >= F.Zero ? speed : -speed;
                     }
@@ -238,10 +263,14 @@ namespace Bopl2.Bridge
         {
             v.GravityPerTick = F.Milli(1600);
             v.MaxFallSpeed = F.FromInt(27);
+            v.MaxAirSpeed = F.FromInt(19);
+            v.JumpSpeed = F.FromInt(30);
             try
             {
                 var pp = s.playerPhysics;
                 if (pp == null) return;
+                if (pp.maxSpeed > Fix.Zero) v.MaxAirSpeed = pp.maxSpeed.ToF();
+                if (pp.jumpStrength > Fix.Zero) v.JumpSpeed = pp.jumpStrength.ToF();
                 F g = (pp.gravity_accel * pp.gravity_modifier).ToF();
                 if (Constants.isSpaceLevel) g = g / 2;
                 v.GravityPerTick = g;
@@ -251,13 +280,49 @@ namespace Bopl2.Bridge
             catch { }
         }
 
+        /// <summary>
+        /// Sets a grounded body's speed along its ground (signed along increasing arc length, the convention of
+        /// <see cref="Describe"/>) without detaching it, and clears its external push.
+        /// </summary>
+        public static void SetGroundSpeed(SlimeController s, F speedAlongArc)
+        {
+            if (!IsActive(s)) return;
+            try
+            {
+                var pp = s.playerPhysics;
+                if (pp == null || !pp.IsGrounded()) return;
+                var g = pp.getAttachedGround();
+                if (g == null || g.IsDestroyed) return;
+                F perimeter = g.Circumference().ToF();
+                F arc = SurfaceArc(g, s.body.position.ToFV2(), perimeter);
+                var fwd = g.forwardsDirection(s.body).ToFV2();
+                var tangent = SurfaceTangent(g, arc, perimeter);
+                F along = FV2.Dot(fwd, tangent) >= F.Zero ? speedAlongArc : -speedAlongArc;
+                pp.groundedSpeed = along.ToFix();
+                s.body.externalVelocity = Vec2.zero;
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("Bopl² ground speed failed: " + e.Message); }
+        }
+
         /// <summary>Unit tangent of a platform outline at an arc length, pointing towards increasing arc length.</summary>
-        public static FV2 SurfaceTangent(StickyRoundedRectangle g, F param)
+        public static FV2 SurfaceTangent(StickyRoundedRectangle g, F param, F perimeter)
         {
             F eps = F.Milli(50);
-            var a = g.PositionFromLocalPlayerPos((param - eps).ToFix(), Fix.Zero).ToFV2();
-            var b = g.PositionFromLocalPlayerPos((param + eps).ToFix(), Fix.Zero).ToFV2();
+            var a = SurfacePoint(g, param - eps, perimeter);
+            var b = SurfacePoint(g, param + eps, perimeter);
             return (b - a).NormalizedOr(FV2.Right);
+        }
+
+        /// <summary>The point of a platform outline at an arc length (wrapped around the loop).</summary>
+        public static FV2 SurfacePoint(StickyRoundedRectangle g, F arc, F perimeter)
+        {
+            return g.PositionFromLocalPlayerPos(SurfaceCoord.ToFraction(arc, perimeter).ToFix(), Fix.Zero).ToFV2();
+        }
+
+        /// <summary>The arc length of the outline point nearest to a world position.</summary>
+        public static F SurfaceArc(StickyRoundedRectangle g, FV2 worldPos, F perimeter)
+        {
+            return SurfaceCoord.ToArc(g.LocalPlayerPosFromPos(worldPos.ToVec2(), Fix.Zero).ToF(), perimeter);
         }
 
         // ------------------------------------------------------------------ platforms
@@ -376,6 +441,15 @@ namespace Bopl2.Bridge
             try { return Updater.SimulationTicks; } catch { return 0; }
         }
 
+        /// <summary>The tick length the game passed to the simulation tick now running (captured on entry).</summary>
+        public static F CurrentTickDt;
+
+        public static F TickDt()
+        {
+            if (CurrentTickDt > F.Zero) return CurrentTickDt;
+            try { return Updater.standardFixedDeltaTime.ToF(); } catch { return F.Zero; }
+        }
+
         /// <summary>Closest platform hit along a ray (Platform, Spike, ice, ... any rounded rectangle).</summary>
         public static bool RaycastPlatform(FV2 origin, FV2 dir, F distance, out FV2 point, out FV2 normal)
             => RaycastPlatform(origin, dir, distance, out point, out normal, out _);
@@ -470,10 +544,4 @@ namespace Bopl2.Bridge
         }
     }
 
-    [HarmonyPatch(typeof(SlimeController), "Awake")]
-    internal static class SlimeController_Awake_Patch
-    {
-        [HarmonyPostfix]
-        private static void Postfix(SlimeController __instance) => GameBridge.RegisterSlime(__instance);
-    }
 }

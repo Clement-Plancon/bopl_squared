@@ -55,7 +55,9 @@ namespace Bopl2.Sim.Powers
         {
             if (!world.FindSlime(CasterSlime, out var c))
             {
-                End(world, EndReason.Cancelled); // the cue ball died (or the clone vanished)
+                // The cue ball died (or the clone vanished). The status ends and its cooldown starts: a body that
+                // is revived comes back with the slot spent, never with a free cue ball.
+                Finish(world, EndReason.Cancelled);
                 return;
             }
             Position = c.Position;
@@ -67,6 +69,9 @@ namespace Bopl2.Sim.Powers
                 Finish(world, EndReason.Expired);
                 return;
             }
+            // Inside a native ability form (Dash, Roll, ...) the game moves the body, not physics Bopl² can
+            // exchange momentum with: the cue ball is suspended (the clock keeps running) and resumes on exit.
+            if (c.InAbility) return;
 
             ExpireLocks();
             FV2 cv = c.Velocity;
@@ -76,13 +81,13 @@ namespace Bopl2.Sim.Powers
             for (int i = 0; i < slimes.Count && Charges > 0; i++)
             {
                 var s = slimes[i];
-                if (s.Handle == c.Handle || IsLocked(s.Handle)) continue;
+                if (s.Handle == c.Handle || s.InAbility || IsLocked(s.Handle)) continue;
                 if (!Touching(c.Position, cv, s.Position, s.Velocity, c.Radius + s.Radius + Tuning.Carambole.ContactSlack, dt, out var n)) continue;
                 F m1 = c.Scale * c.Scale, m2 = s.Scale * s.Scale;
                 if (!Collide(cv, s.Velocity, m1, m2, n, out var v1, out var v2)) continue;
 
                 if (s.Grounded) v2 = Pop(v2, s.GroundNormal);
-                world.View.SetSlimeVelocity(s.Handle, v2);
+                world.SetSlimeVelocity(s, v2);
                 cv = v1;
                 casterMoved = true;
                 Lock(s.Handle);
@@ -113,10 +118,15 @@ namespace Bopl2.Sim.Powers
             if (casterMoved)
             {
                 // Airborne, the cue ball keeps what the collision leaves it (the emergency brake). On the ground, a
-                // striker that is left almost still keeps its footing; one that was rammed is knocked off it.
-                if (!c.Grounded || cv.SqrLength > Tuning.Carambole.KeepFootingSpeed * Tuning.Carambole.KeepFootingSpeed)
-                    world.View.SetSlimeVelocity(c.Handle, c.Grounded ? Pop(cv, c.GroundNormal) : cv);
-                world.InvalidateSlimes();
+                // striker that is left almost still keeps its footing and stops dead (it gave its speed away); one
+                // that was rammed is knocked off it.
+                if (c.Grounded && cv.SqrLength <= Tuning.Carambole.KeepFootingSpeed * Tuning.Carambole.KeepFootingSpeed)
+                {
+                    var t = SurfaceCoord.Tangent(world.View, c.GroundHandle, c.GroundParam);
+                    world.SetGroundSpeed(c, FV2.Dot(cv, t), t);
+                }
+                else
+                    world.SetSlimeVelocity(c, c.Grounded ? Pop(cv, c.GroundNormal) : cv);
             }
             Velocity = cv;
 
@@ -127,8 +137,8 @@ namespace Bopl2.Sim.Powers
             }
         }
 
-        /// <summary>Natural end: the cooldown starts now. (A second press ends it through <see cref="Recast"/>,
-        /// whose own press starts the cooldown; a cue ball that dies needs none, the slot resets with the body.)</summary>
+        /// <summary>Every end but a second press starts the cooldown now. (A second press ends it through
+        /// <see cref="Recast"/>, whose own press starts the cooldown.)</summary>
         private void Finish(PowerWorld world, EndReason reason)
         {
             world.View.StartCooldown(CasterSlime, Slot);

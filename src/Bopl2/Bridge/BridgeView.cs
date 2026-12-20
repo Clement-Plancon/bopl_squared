@@ -8,6 +8,9 @@ namespace Bopl2.Bridge
     /// <see cref="IGameView"/> over the real game. Slimes are enumerated from the game's own update list
     /// (<c>Updater.updatables</c>), which is the order the deterministic simulation steps them in — identical on
     /// every client — and which includes clones. Handles are <c>MonoUpdatable.HierarchyNumber</c>.
+    ///
+    /// A body inside a native ability form is reported (described by its form): powers can see and kill it,
+    /// but velocity writes leave it to the game. Cooldown writes reach any body that still exists.
     /// </summary>
     internal sealed class BridgeView : IGameView
     {
@@ -17,6 +20,7 @@ namespace Bopl2.Bridge
         private readonly List<BoplBody> knownBodies = new List<BoplBody>(64);
 
         public long Tick => GameBridge.Tick();
+        public F TickDt => GameBridge.TickDt();
         public bool TimeStopped => GameBridge.TimeStopped();
         public F WaterHeight => GameBridge.WaterHeight();
 
@@ -30,7 +34,7 @@ namespace Bopl2.Bridge
             for (int i = 0; i < ups.Count; i++)
             {
                 var s = ups[i] as SlimeController;
-                if (s == null || !GameBridge.IsActive(s)) continue;
+                if (s == null || !GameBridge.IsPresent(s)) continue;
                 var v = new SlimeView();
                 if (!GameBridge.Describe(s, ref v)) continue;
                 into.Add(v);
@@ -39,20 +43,29 @@ namespace Bopl2.Bridge
             }
         }
 
+        /// <summary>A present body (active or in an ability form) by handle.</summary>
         private SlimeController Slime(int handle)
         {
             for (int i = 0; i < slimeHandles.Count; i++)
                 if (slimeHandles[i] == handle)
                 {
                     var s = slimeObjs[i];
-                    return GameBridge.IsActive(s) ? s : null;
+                    return GameBridge.IsPresent(s) ? s : null;
                 }
             // Not part of this tick's snapshot (e.g. spawned by the game after it was taken).
+            var any = AnySlime(handle);
+            return any != null && GameBridge.IsPresent(any) ? any : null;
+        }
+
+        /// <summary>Any body that still exists by handle, even switched off (waiting to be revived): its ability
+        /// timers live on the controller.</summary>
+        private static SlimeController AnySlime(int handle)
+        {
             try
             {
                 var ups = Updater.updatables;
                 for (int i = 0; ups != null && i < ups.Count; i++)
-                    if (ups[i] is SlimeController s && s.HierarchyNumber == handle && GameBridge.IsActive(s)) return s;
+                    if (ups[i] is SlimeController s && s.HierarchyNumber == handle && !s.IsDestroyed) return s;
             }
             catch { }
             return null;
@@ -92,6 +105,12 @@ namespace Bopl2.Bridge
         {
             var s = Slime(handle);
             if (s != null) GameBridge.Launch(s, velocity, FV2.Zero);
+        }
+
+        public void SetGroundSpeed(int handle, F speedAlongArc)
+        {
+            var s = Slime(handle);
+            if (s != null) GameBridge.SetGroundSpeed(s, speedAlongArc);
         }
 
         public void TeleportSlime(int handle, FV2 position, FV2 velocity)
@@ -136,7 +155,7 @@ namespace Bopl2.Bridge
         {
             var g = GameBridge.PlatformByHandle(platform);
             if (g == null) return F.Zero;
-            try { return g.LocalPlayerPosFromPos(worldPos.ToVec2(), Fix.Zero).ToF(); }
+            try { return GameBridge.SurfaceArc(g, worldPos, g.Circumference().ToF()); }
             catch { return F.Zero; }
         }
 
@@ -146,10 +165,10 @@ namespace Bopl2.Bridge
             if (g == null) return FV2.Zero;
             try
             {
-                var p = g.PositionFromLocalPlayerPos(param.ToFix(), Fix.Zero);
-                if (lift == F.Zero) return p.ToFV2();
-                var n = g.currentNormal(p).ToFV2().NormalizedOr(FV2.Up);
-                return p.ToFV2() + n * lift;
+                var p = GameBridge.SurfacePoint(g, param, g.Circumference().ToF());
+                if (lift == F.Zero) return p;
+                var n = g.currentNormal(p.ToVec2()).ToFV2().NormalizedOr(FV2.Up);
+                return p + n * lift;
             }
             catch { return FV2.Zero; }
         }
@@ -166,13 +185,13 @@ namespace Bopl2.Bridge
 
         public void StartCooldown(int slimeHandle, int slot)
         {
-            var s = Slime(slimeHandle);
+            var s = AnySlime(slimeHandle);
             if (s != null) GameBridge.RestartCooldown(s, slot);
         }
 
         public void SetCooldownRemaining(int slimeHandle, int slot, F remaining)
         {
-            var s = Slime(slimeHandle);
+            var s = AnySlime(slimeHandle);
             if (s != null) GameBridge.SetCooldownRemaining(s, slot, remaining);
         }
 

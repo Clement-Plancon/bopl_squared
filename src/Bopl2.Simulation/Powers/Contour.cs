@@ -138,7 +138,7 @@ namespace Bopl2.Sim.Powers
             var t = Tangent(world, s.GroundParam);
             if (!forward) t = -t;
             var v = n * normalSpeed + t * tangentSpeed;
-            world.View.SetSlimeVelocity(s.Handle, v);
+            world.SetSlimeVelocity(s, v);
             world.Emit(this, CueFling, s.Position, v, F.One);
         }
 
@@ -183,7 +183,7 @@ namespace Bopl2.Sim.Powers
                 // The crest throws everyone, the caster included: the far side of your own ripple is a launch pad.
                 hitCrest.Add(s.Handle);
                 var v = s.GroundNormal * Tuning.Contour.CrestLaunch;
-                world.View.SetSlimeVelocity(s.Handle, v);
+                world.SetSlimeVelocity(s, v);
                 world.Emit(this, CueFling, s.Position, v, F.One);
             }
         }
@@ -197,13 +197,7 @@ namespace Bopl2.Sim.Powers
         }
 
         /// <summary>Arc length wrapped into [0, perimeter).</summary>
-        public static F Wrap(F s, F perimeter)
-        {
-            if (perimeter <= F.Zero) return F.Zero;
-            F r = s % perimeter;
-            if (r < F.Zero) r += perimeter;
-            return r;
-        }
+        public static F Wrap(F s, F perimeter) => SurfaceCoord.Wrap(s, perimeter);
 
         /// <summary>Shortest signed distance along the loop from <paramref name="origin"/> to <paramref name="s"/>, in (-P/2, P/2].</summary>
         public static F SignedOffset(F s, F origin, F perimeter)

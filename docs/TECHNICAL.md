@@ -33,7 +33,7 @@ L'analyse des pouvoirs natifs et des mécanismes du jeu (gravité, mort, *tick*,
 ```
 src/Bopl2.Simulation/      cœur de simulation déterministe (aucune dépendance Unity, aucun flottant)
   Math/                    F (virgule fixe Q31.32), FV2, DetRandom
-  Core/                    PowerWorld, Effect, IGameView/SlimeView, SurfaceAnchor, FxEvents, Tuning, Casting
+  Core/                    PowerWorld, Effect, IGameView/SlimeView, SurfaceAnchor, SurfaceCoord, FxEvents, Tuning, Casting
   Powers/                  Contour, Fatum, Soleil, Carambole, Verre (règles de jeu)
 src/Bopl2/                 plugin BepInEx (un seul Bopl2.dll, la simulation y est compilée)
   Core/                    Plugin (point d'entrée), Bopl2Config (préférences purement locales)
@@ -89,10 +89,14 @@ simulation. Le projet de tests compile ce même cœur contre un faux jeu.
 3. La logique du pouvoir crée un `Effect` ou rate (« fizzle »). Le résultat `CastResult` dit au jeu s'il doit
    lancer le cooldown maintenant (`Cooldown`) ou non (`NoCooldown` : la simulation le lancera elle-même plus tard,
    via `IGameView.StartCooldown`, ou fixera un petit cooldown de remboursement via `SetCooldownRemaining`).
-4. À chaque *tick*, après celui du jeu, `PowerWorld.Step` avance les effets dans leur ordre de création. Ils lisent
-   un instantané des slimes (`SlimeView`), et agissent par `IGameView` : tuer (via le chemin de mort natif),
-   lancer, téléporter, écrire une vitesse.
-5. Un effet se termine une seule fois (`Effect.End`, raison `Expired`, `Resolved`, `Cancelled` ou `Reset`).
+4. À chaque *tick*, après celui du jeu, `PowerWorld.Step` relit l'état des slimes (`SlimeView`), puis avance les
+   effets dans leur ordre de création. Ils agissent par `IGameView` (tuer, via le chemin de mort natif) et par
+   `PowerWorld` (lancer un slime, fixer sa vitesse au sol) : le monde retient chaque vitesse écrite pendant le
+   *tick*, et l'instantané est relu avant l'effet suivant.
+5. Une seconde passe, `Effect.LateStep`, donne à chaque effet l'état de fin de *tick* (vitesses écrites comprises) :
+   Verre y mémorise les vitesses avant atterrissage, si bien qu'une règle ne dépend jamais de l'ordre dans lequel
+   les effets ont été créés.
+6. Un effet se termine une seule fois (`Effect.End`, raison `Expired`, `Resolved`, `Cancelled` ou `Reset`).
 
 **Les cinq pouvoirs dans le code** (`src/Bopl2.Simulation/Powers`) :
 
@@ -102,7 +106,7 @@ simulation. Le projet de tests compile ce même cœur contre un faux jeu.
 | Fatum | `FatumLogic` | `FatumMark` | prédiction déterministe de la position future (`FatePredictor`), frappe au glas si la cible est sur son fantôme |
 | Soleil ! | `SoleilLogic` | `SoleilEye` | décompte, puis regard : tout corps qui sort de son cercle (`SurfaceAnchor`) est pris ; suspend Fatum (`HoldsFate`) |
 | Carambole | `CaramboleLogic` | `CueBall` | collisions élastiques balayées (racine du premier contact), trois charges, verrou par paire |
-| Verre | `VerreLogic` | `GlassPane` | vitesse d'impact comparée à la vitesse terminale réelle du jeu (gravité et traînée natives) |
+| Verre | `VerreLogic` | `GlassPane` | vitesse d'impact comparée, selon la normale de la surface touchée, au plus fort impact que le slime puisse produire seul (chute terminale réelle, saut, course) |
 
 Toutes les constantes de gameplay sont dans `Core/Tuning.cs`, et nulle part ailleurs.
 
@@ -110,11 +114,13 @@ Toutes les constantes de gameplay sont dans `Core/Tuning.cs`, et nulle part aill
 
 | Cible | Type | Rôle | Critique |
 |---|---|---|---|
-| `Updater.TickSimulation(Fix)` | préfixe + postfixe | ouvre la fenêtre de simulation, puis avance `PowerWorld` d'un *tick* après celui du jeu | oui |
+| `Updater.TickSimulation(Fix)` | préfixe + postfixe | note la durée du *tick* et ouvre la fenêtre de simulation, puis avance `PowerWorld` d'un *tick* après celui du jeu | oui |
 | `Updater.PreLevelLoad()` | préfixe | nettoyage complet avant chaque chargement de niveau (manche, redémarrage, menu) | oui |
-| `SlimeController.Awake()` | postfixe | enregistre chaque slime (corps, clones) pour les lectures du pont | non |
 | `AbilityGrid.Awake()`, `SelectAbility.Awake()` | préfixe | ajoute les cinq pouvoirs à la liste maîtresse des capacités avant l'ouverture des menus | non |
-| `AbilityReadyIndicator.SetSprite(Sprite)` | postfixe | restaure les bornes du cercle de cooldown sur nos icônes | non |
+| `AbilityReadyIndicator.SetSprite(Sprite, bool)` | postfixe | restaure les bornes du cercle de cooldown sur nos icônes | non |
+
+Les slimes ne sont pas enregistrés par un hook : le pont et la présentation les lisent dans la liste de mise à jour
+du jeu (`Updater.updatables`), qui ne garde aucun corps détruit.
 
 Chaque classe de patch est installée séparément. Si un des deux patchs critiques échoue (mise à jour du jeu),
 `Plugin.Healthy` passe à faux et Bopl² ne s'ajoute pas à la liste des capacités : on n'offre jamais de pouvoirs à
@@ -125,7 +131,26 @@ choix entre les manches, aléatoire, capacités lâchées, clones, salons en lig
 `NamedSpriteList` (« AbilityIcons »). Les salons en ligne échangent les capacités sous forme d'**index** dans
 cette liste. Bopl² y ajoute ses cinq entrées, une seule fois et **toujours dans le même ordre**
 (`PowerCatalog.Register`) : les index sont identiques chez tous les joueurs qui ont Bopl². Cet ordre ne doit
-jamais changer après une publication ; on ne peut qu'ajouter à la fin.
+jamais changer après une publication ; on ne peut qu'ajouter à la fin. L'ajout est « tout ou rien » : icônes et
+modèles sont construits d'abord, la liste n'est modifiée que si les cinq existent. Un échec est journalisé une
+seule fois et Bopl² reste absent pour la session (pas d'ensemble partiel, pas de boucle de réessais).
+
+**Coordonnée le long d'une plateforme.** Le jeu repère un point du contour d'une plateforme
+(`StickyRoundedRectangle.LocalPlayerPosFromPos` / `PositionFromLocalPlayerPos`) par une **fraction du tour** dans
+[0, 1). La simulation parle en **abscisse curviligne** (unités du monde, dans [0, périmètre)), pour que vitesses,
+largeurs et distances le long du contour ne dépendent pas de la taille de la plateforme. La conversion est faite à
+un seul endroit, `SurfaceCoord` (simulation, utilisée par le pont et par le faux jeu des tests), et en flottants
+dans `FxGeometry` pour la présentation. Le domaine natif a été établi en lisant des plugins publiés qui
+réimplémentent ou utilisent ces fonctions (MagicPen, VioletFlame, MapMaker, ConfigAll, BoplPossession, DarkMagic,
+CrocAbilities) ; il reste à confirmer en jeu.
+
+**Corps dans une forme de capacité native.** Pendant Dash, Roulade, Rocher, Foreuse, Météore, etc., le
+`SlimeController` est désactivé et un objet de capacité bouge à sa place (`isInAbility`,
+`GetActivePlayerCollision`). Le pont rapporte quand même ce corps, décrit par sa forme (position et vitesse de son
+`PlayerBody`, sinon du `FixTransform` de la capacité active), avec `SlimeView.InAbility`. Les pouvoirs peuvent
+donc le voir et le tuer (Soleil, Fatum, Verre), mais n'écrivent jamais sa vitesse : la forme appartient au jeu.
+Carambole est suspendue (sans perdre de charge) tant que son lanceur est dans une forme. Les écritures de cooldown
+atteignent tout corps qui existe encore, même désactivé.
 
 ## 5. Multijoueur et déterminisme
 
@@ -139,15 +164,19 @@ Règles appliquées (et vérifiées à la relecture) :
 - **Hasard.** Aucun pouvoir n'utilise le hasard ; `DetRandom` (graine fixe, xorshift) existe pour l'avenir. La
   présentation a son propre générateur (`FxRandom`) et ne touche jamais au générateur du jeu ni à celui de Unity.
 - **Horloge.** Le temps simulé est la somme des `dt` reçus par `TickSimulation`, et `Effect.Age` n'avance pas
-  pendant l'arrêt du temps natif. Ni `Time.time` ni l'horloge système ne sont lus.
+  pendant l'arrêt du temps natif. La durée du *tick* utilisée par une prédiction (`PowerWorld.TickDt`) est celle du
+  *tick* en cours, notée à l'entrée du *tick* : jamais une valeur héritée d'un *tick* ou d'une partie précédente, si
+  bien qu'un pair qui vient de lancer le jeu prédit exactement comme un pair qui joue depuis une heure. Ni
+  `Time.time` ni l'horloge système ne sont lus.
 - **Ordre.** Les effets avancent dans leur ordre de création ; les slimes sont énumérés dans l'ordre de la liste
   du jeu `Updater.updatables`, identique chez tous les pairs. Aucune itération de `Dictionary`/`HashSet` n'influence
   une décision.
 - **Instantanés.** Les lectures de slimes sont mises en cache par *tick*. Elles ne peuvent être rafraîchies que
   pendant un *tick* du jeu (`PowerWorld.SimulationOpen`), si bien qu'un rendu à une autre fréquence ne peut pas
-  changer ce que voit la simulation.
+  changer ce que voit la simulation. Le pas de simulation relit toujours l'état de fin de *tick*, même si un
+  lancement de pouvoir a déjà pris un instantané pendant que le jeu avançait encore ses objets.
 - **Présentation isolée.** Les presenters ne consultent jamais les caches de la simulation. Ils ont leurs propres
-  lectures (`FxGeometry`, `FxSlimes`, `GameBridge.SlimeByHandleForPresentation`). La recherche de plateforme de la
+  lectures, des tables reconstruites à chaque image (`FxGeometry`, `FxSlimes`). La recherche de plateforme de la
   simulation (`GameBridge.PlatformByHandle`) refait toujours un balayage complet en cas d'absence : son résultat
   ne dépend pas de qui l'a appelée avant.
 - **Préférences locales.** `Bopl2Config` ne contient que des réglages de présentation (volume, densité de
@@ -157,8 +186,10 @@ Règles appliquées (et vérifiées à la relecture) :
   l'invulnérabilité, les résurrections et le décompte des points. Un corps invulnérable au moment du glas de Fatum
   n'est pas frappé (il compte comme échappé), et pour Soleil son cercle le suit tant qu'il est protégé.
 - **Clones et morts du lanceur.** Un effet référence des *handles* (`HierarchyNumber`) et les résout à chaque
-  *tick*. Un corps disparu est oublié, et un effet dont le lanceur a disparu se termine (`Cancelled`, sans
-  cooldown pour Carambole). Une plateforme détruite termine un Verre et coupe une onde de Contour.
+  *tick*. Un effet dont le lanceur a disparu se termine (`Cancelled`) ; pour Carambole le cooldown démarre alors
+  quand même, si bien qu'un corps ressuscité ne récupère jamais une bille gratuite. Une cible de Fatum absente un
+  instant reste marquée : seule sa présence au glas compte. Une plateforme détruite termine un Verre et coupe une
+  onde de Contour.
 - **Manches.** `Updater.PreLevelLoad` appelle `SimHost.ResetRound` : tous les effets se terminent avec la
   raison `Reset`, les caches du pont sont vidés, les particules, anneaux, boucles sonores et maillages sont
   effacés. Aucun objet temporaire ne survit à une manche.
@@ -197,8 +228,14 @@ qui ajoute des capacités).
   faire apparaître, ni tuer, ni modifier quoi que ce soit.
 - Les assets sont tous générés par le code de `tools/assetgen` (aucune ressource tierce). Licence : MIT
   (`LICENSE`).
-- Le build ne télécharge que des paquets NuGet de référence (assemblies de Unity et de BepInEx, xUnit), aux
-  versions fixées dans les `.csproj`.
+- Le build ne télécharge que des paquets NuGet de référence (assemblies de Unity et de BepInEx, xUnit). `NuGet.config`
+  efface toute source configurée sur la machine (`<clear/>`) et associe chaque paquet à une seule source
+  (`packageSourceMapping` : BepInEx et Unity depuis le flux BepInEx, tout le reste depuis nuget.org). Les fichiers
+  `packages.lock.json` versionnés figent chaque paquet, dépendances transitives comprises, par version et par
+  empreinte de contenu ; `build.sh` restaure en mode verrouillé. Aucun paquet n'exécute de code pendant le build
+  (l'ancien `BepInEx.PluginInfoProps`, inutilisé, a été retiré).
+- La DLL publiée ne contient aucun chemin de la machine de build : en Release, les chemins des sources du PDB
+  embarqué sont remplacés par `/_/` (`ContinuousIntegrationBuild`, dans `Directory.Build.props`).
 
 ## 8. Build reproductible
 
@@ -207,18 +244,24 @@ qui ajoute des capacités).
 ```
 
 Étapes :
-1. Génère les assets : textures FX, icônes 512×512 et icône Thunderstore 256×256, sons WAV 16 bits mono 44,1 kHz.
-   Les générateurs utilisent des graines fixes : la sortie est identique d'une exécution à l'autre.
-2. Lance les tests de la simulation.
-3. Compile le plugin, contre les stubs ou contre le jeu (`BOPL_GAME_DIR`).
-4. Assemble `dist/stage` puis produit `dist/Bopl2-1.0.0.zip` avec `tools/package.py`, qui écrit un ZIP
-   déterministe (entrées triées, horodatages fixes).
+1. Refuse de construire depuis un arbre de travail modifié (sauf `ALLOW_DIRTY=1` pour un build de développement,
+   marqué `-dirty`) : le paquet correspond toujours à un commit précis.
+2. Génère les assets : textures FX, icônes 512×512 et icône Thunderstore 256×256, sons WAV 16 bits mono 44,1 kHz.
+   Les générateurs utilisent des graines fixes, et le script vérifie que la sortie est identique, bit à bit, aux
+   assets versionnés.
+3. Restaure les paquets en mode verrouillé, lance les tests de la simulation.
+4. Compile le plugin, contre les stubs ou contre le jeu (`BOPL_GAME_DIR`).
+5. Assemble `dist/stage` puis produit `dist/Bopl2-1.0.0.zip` avec `tools/package.py`, qui écrit un ZIP
+   déterministe (entrées triées, horodatages fixes). Le `README.md` du paquet reçoit des liens absolus vers le
+   dépôt, figés sur le commit du build, pour qu'ils fonctionnent sur la page Thunderstore.
 
 Contenu du ZIP (format Thunderstore) :
 ```
 manifest.json  icon.png  README.md  CHANGELOG.md
-plugins/Bopl2/Bopl2.dll  plugins/Bopl2/LICENSE.txt
+plugins/Bopl2/Bopl2.dll  plugins/Bopl2/LICENSE.txt  plugins/Bopl2/BUILDINFO.txt
 ```
+`BUILDINFO.txt` donne le commit exact des sources, ce contre quoi le plugin a été compilé (stubs ou jeu) et la
+version du SDK.
 
 **Installation manuelle.** Dans Thunderstore Mod Manager ou r2modman : *Settings → Import local mod*, puis choisir
 le ZIP. Sans gestionnaire : installer BepInExPack 5.4.2305, puis copier `plugins/Bopl2/` dans
@@ -246,8 +289,13 @@ Ce que seuls des tests en jeu pourront confirmer :
 - la synchronisation en ligne réelle entre deux machines.
 
 **Liste de contrôle avant publication**, à dérouler dans le jeu :
-1. Compiler contre le jeu (`BOPL_GAME_DIR`) et vérifier le journal : « Bopl² 1.0.0 loaded: 5 powers, 6 hooks ».
-2. En local à deux joueurs, pour chaque pouvoir : un cas normal, un raté, une mort, une utilisation pendant
+1. Compiler contre le jeu (`BOPL_GAME_DIR`) et vérifier le journal : « Bopl² 1.0.0 loaded: 5 powers, 5 hooks »
+   (cinq classes de patch).
+2. Vérifier la coordonnée de contour : lancer Contour sur une petite et une grande plateforme ; les deux fronts
+   doivent suivre le bord, se rejoindre à l'opposé du point d'impact et soulever les slimes qu'ils croisent.
+3. Vérifier les formes natives : Dash pendant Carambole (la bille reste active, sans frapper), Soleil sur un joueur
+   en Roulade, Dash qui finit sur du Verre.
+4. En local à deux joueurs, pour chaque pouvoir : un cas normal, un raté, une mort, une utilisation pendant
    l'arrêt du temps, un clone et une fin de manche.
-3. Utiliser les cinq pouvoirs ensemble, avec l'overlay F8 activé, et surveiller les images par seconde.
-4. Jouer une partie en ligne entre deux machines avec les cinq pouvoirs, puis comparer les journaux.
+5. Utiliser les cinq pouvoirs ensemble, avec l'overlay F8 activé, et surveiller les images par seconde.
+6. Jouer une partie en ligne entre deux machines avec les cinq pouvoirs, puis comparer les journaux.

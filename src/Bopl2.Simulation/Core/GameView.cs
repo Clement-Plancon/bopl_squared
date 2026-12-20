@@ -29,6 +29,16 @@ namespace Bopl2.Sim
         public F GravityPerTick;
         /// <summary>The slime's own terminal fall speed parameter (PlayerPhysics gravity_maxFallSpeed).</summary>
         public F MaxFallSpeed;
+        /// <summary>The slime's own top running and air speed (PlayerPhysics maxSpeed).</summary>
+        public F MaxAirSpeed;
+        /// <summary>The slime's own jump speed, along the normal of the surface it jumps from (PlayerPhysics jumpStrength).</summary>
+        public F JumpSpeed;
+        /// <summary>
+        /// True while the body is inside a native ability form (Dash, Roll, Rock, Drill, Meteor...). Position and
+        /// velocity are then the form's; the game, not Bopl², moves it: velocity writes are ignored, but it can be
+        /// killed and its cooldowns still apply. Never grounded.
+        /// </summary>
+        public bool InAbility;
     }
 
     /// <summary>Broad class of a free physics object, used by powers to decide how to treat it.</summary>
@@ -74,6 +84,8 @@ namespace Bopl2.Sim
     public interface IGameView
     {
         long Tick { get; }
+        /// <summary>Length of the current simulation tick, as the game passes it to its own step (synchronized).</summary>
+        F TickDt { get; }
         bool TimeStopped { get; }
         /// <summary>World height of the deadly water surface.</summary>
         F WaterHeight { get; }
@@ -87,11 +99,17 @@ namespace Bopl2.Sim
         /// <summary>Kills one slime body, crediting <paramref name="killerId"/>. Returns true if the game accepted it.</summary>
         bool KillSlime(int handle, int killerId);
 
-        /// <summary>Replaces a slime's velocity (detaching it from the ground).</summary>
+        /// <summary>Replaces a slime's velocity (detaching it from the ground). Ignored for a body in an ability form.</summary>
         void SetSlimeVelocity(int handle, FV2 velocity);
 
-        /// <summary>Moves a slime body, detaching it from the ground, and sets its velocity.</summary>
+        /// <summary>Moves a slime body, detaching it from the ground, and sets its velocity. Ignored for a body in an ability form.</summary>
         void TeleportSlime(int handle, FV2 position, FV2 velocity);
+
+        /// <summary>
+        /// Sets a grounded slime's speed along its ground (signed like <see cref="SlimeView.GroundSpeed"/>) without
+        /// detaching it, and clears any external push. Ignored for a body that is airborne or in an ability form.
+        /// </summary>
+        void SetGroundSpeed(int handle, F speedAlongArc);
 
         void SetObjectVelocity(int handle, FV2 velocity);
         void SetObjectPosition(int handle, FV2 position);
@@ -119,10 +137,12 @@ namespace Bopl2.Sim
         /// <summary>Spawns the game's own explosion (Grenade's), owned by <paramref name="ownerId"/>.</summary>
         void SpawnExplosion(FV2 position, int ownerId, F scale);
 
-        /// <summary>Restarts the full cooldown of an ability slot of a slime body (used by two-press powers).</summary>
+        /// <summary>Restarts the full cooldown of an ability slot of a slime body (used by two-press powers). Reaches
+        /// any body that still exists, including one hidden in an ability form or waiting to be revived.</summary>
         void StartCooldown(int slimeHandle, int slot);
 
-        /// <summary>Sets how many seconds remain before an ability slot is ready again (fizzle refunds).</summary>
+        /// <summary>Sets how many seconds remain before an ability slot is ready again (fizzle refunds). Reaches any
+        /// body that still exists, like <see cref="StartCooldown"/>.</summary>
         void SetCooldownRemaining(int slimeHandle, int slot, F remaining);
     }
 }

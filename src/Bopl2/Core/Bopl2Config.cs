@@ -24,7 +24,7 @@ namespace Bopl2
             ScreenShake = cfg.Bind("Visuals", "ScreenShake", true, "Let Bopl² powers shake the camera.");
             ReducedFlashes = cfg.Bind("Visuals", "ReducedFlashes", false, "Softer, slower flashes for photosensitive players.");
             DevTools = cfg.Bind("Developer", "EnableDevTools", false,
-                "Local testing overlay and hotkeys (F6-F9). Ignored in online matches.");
+                "Local, read-only testing overlay (F8: exact hit areas) and statistics log line (F9). Always off in online matches and replays.");
         }
     }
 }

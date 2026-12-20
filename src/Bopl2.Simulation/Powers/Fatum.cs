@@ -108,9 +108,9 @@ namespace Bopl2.Sim.Powers
             Elapsed += dt;
             for (int i = 0; i < Count; i++)
             {
-                if (states[i] != FateState.Pending) continue;
-                if (!world.FindSlime(handles[i], out var s)) { states[i] = FateState.Gone; continue; }
-                radii[i] = s.Radius;
+                // A body missing for a moment (between two forms, waiting to be revived) stays marked: only its
+                // presence when the bell tolls counts.
+                if (states[i] == FateState.Pending && world.FindSlime(handles[i], out var s)) radii[i] = s.Radius;
             }
             if (Elapsed < Tuning.Fatum.Delay) return;
 

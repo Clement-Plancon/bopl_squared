@@ -4,10 +4,12 @@ namespace Bopl2.Sim.Powers
     /// VERRE — turn a platform to glass for a few seconds. Landing on it is safe, however far you fall; being
     /// slammed into it faster than you could ever fall shatters you.
     ///
-    /// The rule reads the slime's own physics: the shatter speed is a multiple of its terminal fall speed, and
-    /// the impact speed is the component of its last airborne velocity against the surface it sticks to. Only
-    /// boosted impacts kill (thrown, launched, dashed, rammed), so the power turns every knockback into a threat
-    /// at a place the caster chose — the caster included.
+    /// The rule reads the slime's own physics. The impact speed is the component of its last airborne velocity
+    /// against the surface it sticks to; it shatters above a multiple of the fastest impact the slime's own
+    /// movement could produce against that very surface (falling at terminal speed onto a top, jumping into a
+    /// ceiling, running or wall-jumping into a side, any mix of those on a corner). Only boosted impacts kill
+    /// (thrown, launched, dashed, rammed), so the power turns every knockback into a threat at a place the caster
+    /// chose — the caster included.
     /// </summary>
     public sealed class VerreLogic : IPowerLogic
     {
@@ -63,9 +65,6 @@ namespace Bopl2.Sim.Powers
         private readonly bool[] prevOnGlass = new bool[Max];
         private readonly FV2[] prevVel = new FV2[Max];
         private int prevCount;
-        private readonly int[] curHandle = new int[Max];
-        private readonly bool[] curOnGlass = new bool[Max];
-        private readonly FV2[] curVel = new FV2[Max];
 
         // Bodies currently fast enough to break the glass (for the presentation's warning streaks).
         private readonly FV2[] hotPos = new FV2[Max];
@@ -87,31 +86,38 @@ namespace Bopl2.Sim.Powers
             return F.Max(F.One, s.MaxFallSpeed - a);
         }
 
-        /// <summary>The impact speed at which <paramref name="s"/> shatters.</summary>
-        public static F ShatterSpeed(in SlimeView s)
+        /// <summary>
+        /// The fastest impact the slime's own movement can produce against a surface of outward normal
+        /// <paramref name="n"/>: the support function, along -n, of the box of its natural velocities —
+        /// horizontally up to its top speed or its jump speed (a jump off a wall), vertically from its terminal
+        /// fall down to its jump speed up. Conservative on purpose: no native move ever reaches the shatter speed.
+        /// </summary>
+        public static F NaturalImpact(in SlimeView s, FV2 n)
         {
-            return F.Max(Tuning.Verre.ShatterFloor, TerminalFall(s) * Tuning.Verre.ShatterFactor);
+            F jump = s.JumpSpeed > F.Zero ? s.JumpSpeed : NativeJump;
+            F side = F.Max(s.MaxAirSpeed > F.Zero ? s.MaxAirSpeed : NativeTopSpeed, jump);
+            F vertical = n.Y >= F.Zero ? TerminalFall(s) * n.Y : jump * -n.Y;
+            return side * F.Abs(n.X) + vertical;
+        }
+
+        // Defaults of PlayerPhysics, for a body whose own values could not be read.
+        private static readonly F NativeTopSpeed = F.FromInt(19);
+        private static readonly F NativeJump = F.FromInt(30);
+
+        /// <summary>The impact speed at which <paramref name="s"/> shatters against a surface of normal <paramref name="n"/>.</summary>
+        public static F ShatterSpeed(in SlimeView s, FV2 n)
+        {
+            return F.Max(Tuning.Verre.ShatterFloor, NaturalImpact(s, n) * Tuning.Verre.ShatterFactor);
         }
 
         /// <summary>The impact speed above which the glass cracks under <paramref name="s"/> (a warning).</summary>
-        public static F CrackSpeed(in SlimeView s)
+        public static F CrackSpeed(in SlimeView s, FV2 n)
         {
-            return F.Min(ShatterSpeed(s), TerminalFall(s) * Tuning.Verre.CrackFactor);
+            return F.Min(ShatterSpeed(s, n), NaturalImpact(s, n) * Tuning.Verre.CrackFactor);
         }
 
         /// <summary>Records who is already standing on the glass, so they are not judged as "landing" on it.</summary>
-        internal void Snapshot(PowerWorld world)
-        {
-            var slimes = world.Slimes;
-            prevCount = 0;
-            for (int i = 0; i < slimes.Count && prevCount < Max; i++)
-            {
-                prevHandle[prevCount] = slimes[i].Handle;
-                prevOnGlass[prevCount] = slimes[i].Grounded && slimes[i].GroundHandle == Platform;
-                prevVel[prevCount] = slimes[i].Velocity;
-                prevCount++;
-            }
-        }
+        internal void Snapshot(PowerWorld world) => Record(world);
 
         public override void Step(PowerWorld world, F dt)
         {
@@ -128,38 +134,59 @@ namespace Bopl2.Sim.Powers
             }
 
             var slimes = world.Slimes;
+            for (int n = 0; n < slimes.Count; n++)
+            {
+                var s = slimes[n];
+                if (!s.Grounded || s.GroundHandle != Platform) continue;
+                int p = IndexOfPrev(s.Handle);
+                if (p >= 0 && !prevOnGlass[p]) Judge(world, s, prevVel[p]);
+            }
+        }
+
+        /// <summary>
+        /// End of the tick, after every power has moved whoever it moved: remember each body's state, with the
+        /// velocity a power gave it this tick if any, so the next landing is judged the same whatever the order
+        /// the effects stepped in.
+        /// </summary>
+        public override void LateStep(PowerWorld world) => Record(world);
+
+        private void Record(PowerWorld world)
+        {
+            var slimes = world.Slimes;
             int cur = 0;
             HotCount = 0;
             for (int n = 0; n < slimes.Count && cur < Max; n++)
             {
                 var s = slimes[n];
                 bool onGlass = s.Grounded && s.GroundHandle == Platform;
-                int p = IndexOfPrev(s.Handle);
-                F shatter = ShatterSpeed(s);
-                if (onGlass && p >= 0 && !prevOnGlass[p]) Judge(world, s, prevVel[p], shatter, CrackSpeed(s));
-
-                if (!onGlass && s.Velocity.SqrLength >= shatter * shatter)
+                FV2 vel = s.Velocity;
+                if (world.WrittenVelocity(s.Handle, out var written, out bool launched))
+                {
+                    vel = written;
+                    if (launched) onGlass = false;
+                }
+                F hot = ShatterSpeed(s, FV2.Up);
+                if (!onGlass && vel.SqrLength >= hot * hot)
                 {
                     hotPos[HotCount] = s.Position;
-                    hotVel[HotCount] = s.Velocity;
+                    hotVel[HotCount] = vel;
                     HotCount++;
                 }
-                curHandle[cur] = s.Handle;
-                curOnGlass[cur] = onGlass;
-                curVel[cur] = s.Velocity;
+                prevHandle[cur] = s.Handle;
+                prevOnGlass[cur] = onGlass;
+                prevVel[cur] = vel;
                 cur++;
             }
-            System.Array.Copy(curHandle, prevHandle, cur);
-            System.Array.Copy(curOnGlass, prevOnGlass, cur);
-            System.Array.Copy(curVel, prevVel, cur);
             prevCount = cur;
         }
 
-        private void Judge(PowerWorld world, in SlimeView s, FV2 before, F shatter, F crack)
+        private void Judge(PowerWorld world, in SlimeView s, FV2 before)
         {
             var normal = s.GroundNormal;
             F impact = -FV2.Dot(before, normal);
             if (impact <= F.Zero) return;
+            F shatter = ShatterSpeed(s, normal);
+            F crack = CrackSpeed(s, normal);
             if (impact >= shatter)
             {
                 if (world.Kill(s.Handle, OwnerId))

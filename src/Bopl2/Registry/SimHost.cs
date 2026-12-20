@@ -44,7 +44,14 @@ namespace Bopl2.Registry
 
         public static F CooldownFor(PowerKind kind, int casterKey) => World.CooldownOf(kind);
 
-        internal static void OpenTick() { if (world != null) world.SimulationOpen = true; }
+        /// <summary>Entry of a game tick: records its length (read by casts and steps of this very tick, even
+        /// before the world exists) and opens the snapshot window.</summary>
+        internal static void OpenTick(Fix dt)
+        {
+            GameBridge.CurrentTickDt = dt.ToF();
+            if (world != null) world.SimulationOpen = true;
+        }
+
         internal static void CloseTick() { if (world != null) world.SimulationOpen = false; }
 
         internal static void Step(Fix dt)
@@ -74,7 +81,7 @@ namespace Bopl2.Registry
     {
         /// <summary>Opens the simulation window: slime snapshots may only be (re)read inside a game tick.</summary>
         [HarmonyPrefix]
-        private static void Prefix() => SimHost.OpenTick();
+        private static void Prefix(Fix __0) => SimHost.OpenTick(__0);
 
         [HarmonyPostfix]
         private static void Postfix(Fix __0)

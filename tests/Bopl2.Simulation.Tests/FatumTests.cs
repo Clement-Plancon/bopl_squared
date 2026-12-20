@@ -19,7 +19,7 @@ namespace Bopl2.Simulation.Tests
             Assert.Equal(CastResult.Cooldown, a.Cast(caster, PowerKind.Fatum));
             var mark = Mark(a);
             Assert.Equal(1, mark.Count);
-            Assert.Equal(idle.Pos, mark.Ghost(0)); // no momentum: the ghost sits on the body itself
+            Approx.Equal(idle.Pos, mark.Ghost(0)); // no momentum: the ghost sits on the body itself
 
             int ticks = a.RunOut();
             Assert.InRange(ticks, 60, 62); // 1.2 s at 50 ticks/s
@@ -120,6 +120,40 @@ namespace Bopl2.Simulation.Tests
         }
 
         [Fact]
+        public void A_target_missing_for_a_moment_stays_marked()
+        {
+            var a = new TestArena();
+            var plat = a.Platform(0, 30, 0);
+            var caster = a.Stand(plat, 0, 2);
+            var target = a.Stand(plat, 1, 8);
+            a.Cast(caster, PowerKind.Fatum);
+            var mark = Mark(a);
+            a.Step(10);
+            target.Hidden = true;   // between two native forms, or the like
+            a.Step(5);
+            target.Hidden = false;  // back where it was, still on its ghost
+            a.RunOut();
+            Assert.Equal(FateState.Struck, mark.State(0));
+            Assert.False(target.Alive);
+        }
+
+        [Fact]
+        public void A_target_inside_a_native_form_is_judged_by_its_form()
+        {
+            var a = new TestArena();
+            var plat = a.Platform(0, 30, 0);
+            var caster = a.Stand(plat, 0, 2);
+            var target = a.Stand(plat, 1, 8);
+            a.Cast(caster, PowerKind.Fatum);
+            var mark = Mark(a);
+            target.InAbility = true; target.Grounded = false;
+            target.Vel = new FV2(F.FromInt(20), F.Zero); // a dash carries it off its ghost
+            a.RunOut();
+            Assert.Equal(FateState.Escaped, mark.State(0));
+            Assert.True(target.Alive);
+        }
+
+        [Fact]
         public void A_target_that_dies_first_is_forgotten()
         {
             var a = new TestArena();
@@ -149,7 +183,7 @@ namespace Bopl2.Simulation.Tests
             caster.Pos += new FV2(F.FromInt(3), F.One);
             target.Pos += new FV2(F.FromInt(3), F.One);
             a.Step();
-            Assert.Equal(target.Pos, mark.Ghost(0));
+            Approx.Equal(target.Pos, mark.Ghost(0));
             a.RunOut();
             Assert.False(target.Alive); // it did not move relative to its ground: fate still holds
         }

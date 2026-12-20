@@ -159,7 +159,7 @@ namespace Bopl2.Simulation.Tests
         }
 
         [Fact]
-        public void The_status_ends_with_its_body()
+        public void The_status_ends_with_its_body_and_the_cooldown_starts()
         {
             var a = new TestArena();
             var plat = a.Platform(0, 40, 0);
@@ -169,7 +169,66 @@ namespace Bopl2.Simulation.Tests
             cue.Alive = false;
             a.Step();
             Assert.Empty(a.World.Effects);
+            // A revived body comes back with the slot spent, never with a free cue ball.
+            Assert.Contains((cue.Handle, 0), a.Game.Cooldowns);
+        }
+
+        [Fact]
+        public void A_body_missing_from_the_round_for_a_while_cannot_rearm_for_free()
+        {
+            var a = new TestArena();
+            var plat = a.Platform(0, 40, 0);
+            var cue = a.Stand(plat, 0, 10);
+            Assert.Equal(CastResult.NoCooldown, a.Cast(cue, PowerKind.Carambole));
+            a.Step(3);
+            cue.Hidden = true; // waiting to be revived
+            a.Step(5);
+            Assert.Empty(a.World.Effects);
+            Assert.Contains((cue.Handle, 0), a.Game.Cooldowns);
+        }
+
+        [Fact]
+        public void Inside_a_native_ability_form_the_cue_ball_is_suspended_not_cancelled()
+        {
+            var a = new TestArena();
+            var plat = a.Platform(0, 40, 0);
+            var cue = a.Stand(plat, 0, 10);
+            var target = a.Stand(plat, 1, 14);
+            a.Cast(cue, PowerKind.Carambole);
+            a.Step();
+            // A dash: the game moves the form straight through the target; Bopl² must not strike from (or onto) it.
+            cue.InAbility = true; cue.Grounded = false; cue.Ground = -1;
+            cue.Vel = new FV2(F.FromInt(40), F.Zero);
+            a.Step(10);
+            var ball = (CueBall)a.World.Effects.Single(e => e.Kind == PowerKind.Carambole);
+            Assert.Equal(Tuning.Carambole.Charges, ball.Charges);
+            Assert.True(target.Grounded);
             Assert.Empty(a.Game.Cooldowns);
+            Assert.DoesNotContain(a.Game.Log, l => l.StartsWith("ignored write"));
+            // Out of the form: the status resumes with its clock, and still ends on time with its cooldown.
+            cue.InAbility = false;
+            a.Step(Tuning.Carambole.Duration.FloorToInt() * 50 + 10);
+            Assert.Empty(a.World.Effects);
+            Assert.Contains((cue.Handle, 0), a.Game.Cooldowns);
+        }
+
+        [Fact]
+        public void A_grounded_striker_stops_dead_and_creates_no_energy()
+        {
+            var a = new TestArena();
+            var plat = a.Platform(0, 40, 0);
+            var cue = a.Stand(plat, 0, 10);
+            var target = a.Stand(plat, 1, F.FromInt(11) + F.Milli(700));
+            cue.Vel = new FV2(F.FromInt(19), F.Zero); // walking into the target
+            a.Cast(cue, PowerKind.Carambole);
+            a.Step();
+            Assert.True(cue.Grounded);
+            Assert.True(cue.Vel.Length < Tuning.Carambole.KeepFootingSpeed);
+            Assert.Contains(a.Game.GroundSpeedWrites, w => w.slime == cue.Handle);
+            Assert.False(target.Grounded);
+            // Momentum in = 19 (equal masses) and momentum out = 19: the striker gave its speed away.
+            F momentumOut = cue.Vel.X + target.Vel.X;
+            Assert.True(momentumOut <= F.FromInt(19) + F.Milli(10), $"momentum out {momentumOut}");
         }
     }
 }

@@ -17,7 +17,8 @@ namespace Bopl2.Sim
     ///   1. the game steps its own objects; ability presses reach <see cref="Cast"/> from inside that step;
     ///   2. right after the game's tick, <see cref="Step"/> advances every effect in creation order, reading and
     ///      writing the game only through <see cref="IGameView"/>;
-    ///   3. effects created during step 2 join the list at the end of the tick (stable order).
+    ///   3. every effect alive before step 2 gets <see cref="Effect.LateStep"/>, on the end-of-tick state;
+    ///   4. effects created during step 2 join the list at the end of the tick (stable order).
     /// Nothing here depends on frame rate, wall-clock time, floating point, hash ordering or Unity, so every
     /// client of a lockstep match computes bit-identical results.
     /// </summary>
@@ -30,10 +31,14 @@ namespace Bopl2.Sim
         private readonly List<Effect> spawned = new List<Effect>(16);
         private readonly List<SlimeView> slimes = new List<SlimeView>(16);
         private readonly List<int> killedThisTick = new List<int>(8);
+        private readonly List<int> writtenHandles = new List<int>(8);
+        private readonly List<FV2> writtenVelocities = new List<FV2>(8);
+        private readonly List<bool> writtenDetached = new List<bool>(8);
         private readonly IPowerLogic[] logics = new IPowerLogic[16];
         private int nextEffectId = 1;
         private long slimesTick = long.MinValue;
         private bool stepping;
+        private bool staleSnapshot;
 
         public PowerWorld(IGameView view) { View = view; }
 
@@ -46,8 +51,19 @@ namespace Bopl2.Sim
 
         public long Tick => View.Tick;
 
-        /// <summary>Length of the game's simulation tick, as last passed to <see cref="Step"/>.</summary>
-        public F TickDt { get; private set; } = F.Ratio(1, 50);
+        /// <summary>
+        /// Length of the current game simulation tick, read from the game for this very tick: a pure function of
+        /// synchronized state, never a value remembered from an earlier tick or match (so a peer that just
+        /// launched the game predicts exactly like one that has played for an hour).
+        /// </summary>
+        public F TickDt
+        {
+            get
+            {
+                F dt = View.TickDt;
+                return dt > F.Zero ? dt : F.Ratio(1, 50);
+            }
+        }
 
         /// <summary>True while some effect suspends fate (a Soleil gaze): Fatum countdowns wait for it.</summary>
         public bool FateHeld { get; private set; }
@@ -120,10 +136,24 @@ namespace Bopl2.Sim
 
         public void Step(F dt)
         {
-            if (dt > F.Zero) TickDt = dt;
+            try { StepEffects(dt); }
+            finally
+            {
+                // Writes are remembered for one tick: from the casts inside the game's tick to this late pass.
+                writtenHandles.Clear();
+                writtenVelocities.Clear();
+                writtenDetached.Clear();
+            }
+        }
+
+        private void StepEffects(F dt)
+        {
             if (effects.Count == 0 && spawned.Count == 0) { FateHeld = false; return; }
             if (View.TimeStopped) return; // Bopl² effects freeze with the rest of the world.
             killedThisTick.Clear();
+            // Always re-read: a cast earlier in this tick may have taken a snapshot while the game was still
+            // stepping its slimes. The step itself must see the end-of-tick state, whoever cast what.
+            InvalidateSlimes();
             RefreshSlimes();
             bool held = false;
             for (int i = 0; i < effects.Count; i++)
@@ -138,11 +168,18 @@ namespace Bopl2.Sim
                     if (e.Ended) continue;
                     e.Age += dt;
                     e.Step(this, dt);
+                    if (staleSnapshot) { staleSnapshot = false; InvalidateSlimes(); }
+                }
+                for (int i = 0; i < effects.Count; i++)
+                {
+                    var e = effects[i];
+                    if (!e.Ended) e.LateStep(this);
                 }
             }
             finally
             {
                 stepping = false;
+                staleSnapshot = false;
                 Compact();
             }
         }
@@ -167,6 +204,9 @@ namespace Bopl2.Sim
             spawned.Clear();
             slimes.Clear();
             killedThisTick.Clear();
+            writtenHandles.Clear();
+            writtenVelocities.Clear();
+            writtenDetached.Clear();
             slimesTick = long.MinValue;
             FateHeld = false;
             Fx.Clear();
@@ -208,7 +248,7 @@ namespace Bopl2.Sim
             return false;
         }
 
-        /// <summary>Forces the slime snapshot to be re-read (after a power moved slimes this tick).</summary>
+        /// <summary>Forces the slime snapshot to be re-read at the next access.</summary>
         public void InvalidateSlimes() { slimesTick = long.MinValue; }
 
         public bool FindSlime(int handle, out SlimeView slime)
@@ -229,6 +269,50 @@ namespace Bopl2.Sim
         }
 
         public bool WasKilledThisTick(int handle) => killedThisTick.Contains(handle);
+
+        // ------------------------------------------------------------------ moving slimes
+        // Every power moves slimes through these, never through View directly: the world remembers what was
+        // written this tick, so later effects and late steps judge the body by the velocity a power gave it, not
+        // by a snapshot taken before (and independently of how the game reports a freshly written velocity).
+
+        /// <summary>Launches a slime (detaching it from the ground). A body in an ability form is left alone.</summary>
+        public void SetSlimeVelocity(in SlimeView s, FV2 velocity)
+        {
+            if (s.InAbility) return;
+            View.SetSlimeVelocity(s.Handle, velocity);
+            RecordWrite(s.Handle, velocity, true);
+        }
+
+        /// <summary>Sets a grounded slime's speed along its ground (<paramref name="tangent"/> = direction of
+        /// increasing arc length) without detaching it.</summary>
+        public void SetGroundSpeed(in SlimeView s, F speedAlongArc, FV2 tangent)
+        {
+            if (s.InAbility || !s.Grounded) return;
+            View.SetGroundSpeed(s.Handle, speedAlongArc);
+            RecordWrite(s.Handle, tangent * speedAlongArc, false);
+        }
+
+        /// <summary>
+        /// Remembers the write; the snapshot is re-read before the next effect steps (an effect's own loop over
+        /// <see cref="Slimes"/> is never refilled under it), or right away for a write made by a cast.
+        /// </summary>
+        private void RecordWrite(int handle, FV2 velocity, bool detached)
+        {
+            int i = writtenHandles.IndexOf(handle);
+            if (i >= 0) { writtenVelocities[i] = velocity; writtenDetached[i] |= detached; }
+            else { writtenHandles.Add(handle); writtenVelocities.Add(velocity); writtenDetached.Add(detached); }
+            if (stepping) staleSnapshot = true; else InvalidateSlimes();
+        }
+
+        /// <summary>The last velocity a power gave this slime during the current tick, if any, and whether a
+        /// power launched it off its ground this tick.</summary>
+        public bool WrittenVelocity(int handle, out FV2 velocity, out bool detached)
+        {
+            int i = writtenHandles.IndexOf(handle);
+            velocity = i >= 0 ? writtenVelocities[i] : FV2.Zero;
+            detached = i >= 0 && writtenDetached[i];
+            return i >= 0;
+        }
 
         public static bool AreEnemies(int teamA, int playerA, int teamB, int playerB)
         {

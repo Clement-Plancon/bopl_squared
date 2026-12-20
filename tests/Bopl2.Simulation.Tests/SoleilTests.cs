@@ -72,6 +72,23 @@ namespace Bopl2.Simulation.Tests
         }
 
         [Fact]
+        public void A_body_inside_a_native_form_is_watched_like_any_other()
+        {
+            var a = new TestArena();
+            var plat = a.Platform(0, 30, 0);
+            var caster = a.Stand(plat, 0, 2);
+            var roller = a.Stand(plat, 1, 10);
+            a.Cast(caster, PowerKind.Soleil);
+            roller.InAbility = true; roller.Grounded = false; // e.g. curled up in a native form, standing still
+            a.Step(80);                                      // the Eye opens on the form
+            Assert.Equal(SoleilPhase.Gaze, Eye(a).Phase);
+            roller.Vel = new FV2(F.FromInt(12), F.Zero);    // ...and the form rolls away during the gaze
+            a.RunOut();
+            Assert.False(roller.Alive);
+            Assert.True(caster.Alive);
+        }
+
+        [Fact]
         public void Small_drift_is_tolerated_and_a_pushed_body_is_caught()
         {
             var a = new TestArena();

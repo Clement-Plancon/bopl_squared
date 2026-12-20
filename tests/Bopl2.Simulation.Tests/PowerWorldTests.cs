@@ -192,5 +192,46 @@ namespace Bopl2.Simulation.Tests
             a.World.SimulationOpen = true;           // the next game tick
             Assert.Equal(F.FromInt(9), a.World.Slimes[0].Position.X);
         }
+
+        [Fact]
+        public void A_cast_inside_the_tick_never_freezes_the_snapshot_the_step_sees()
+        {
+            // Casts arrive while the game is still stepping its objects: a snapshot taken then may be half-updated.
+            // The step that follows, in the same tick, must read the end-of-tick state.
+            var a = new TestArena();
+            var p = a.Platform(0, 30, 0);
+            var caster = a.Stand(p, 0, 2);
+            var target = a.Stand(p, 1, 8);
+            a.Step();
+            a.Cast(caster, PowerKind.Fatum);         // takes a snapshot at this tick
+            target.Pos = new FV2(F.FromInt(11), target.Pos.Y); // the game moves the target later in the same tick
+            a.World.Step(a.Game.Dt);                 // the post-tick step, same tick number
+            Assert.True(a.World.FindSlime(target.Handle, out var seen));
+            Assert.Equal(F.FromInt(11), seen.Position.X);
+        }
+
+        [Fact]
+        public void The_tick_length_comes_from_the_game_for_this_tick_not_from_history()
+        {
+            var a = new TestArena();
+            a.Game.Dt = F.Ratio(1, 60);
+            // A fresh world that has never been stepped already predicts with the game's own tick length.
+            Assert.Equal(F.Ratio(1, 60), a.World.TickDt);
+        }
+
+        [Fact]
+        public void Velocity_writes_skip_bodies_in_a_native_form()
+        {
+            var a = new TestArena();
+            var p = a.Platform(0, 30, 0);
+            var s = a.Stand(p, 1, 8);
+            s.InAbility = true; s.Grounded = false;
+            a.Step();
+            Assert.True(a.World.FindSlime(s.Handle, out var v));
+            Assert.True(v.InAbility);
+            a.World.SetSlimeVelocity(v, new FV2(F.Zero, F.FromInt(30)));
+            Assert.DoesNotContain(a.Game.Log, l => l.StartsWith("ignored write"));
+            Assert.False(a.World.WrittenVelocity(s.Handle, out _, out _));
+        }
     }
 }

@@ -51,6 +51,13 @@ namespace Bopl2.Sim
         /// <summary>Called once per simulation tick while not ended.</summary>
         public abstract void Step(PowerWorld world, F dt);
 
+        /// <summary>
+        /// Called once per tick after every effect has stepped (effects created during this tick excepted), with
+        /// the slime snapshot re-read if any power moved a slime: the place to record end-of-tick state, so a
+        /// rule never depends on which effect happened to step first.
+        /// </summary>
+        public virtual void LateStep(PowerWorld world) { }
+
         /// <summary>Second press of the same ability while this effect is alive (see <see cref="AcceptsRecast"/>).</summary>
         public virtual CastResult Recast(PowerWorld world, in CastCommand cmd) => CastResult.Cooldown;
 
