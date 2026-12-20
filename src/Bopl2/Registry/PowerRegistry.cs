@@ -393,22 +393,10 @@ namespace Bopl2.Registry
         /// </summary>
         public static bool CheckPowerTypes()
         {
-            bool ok = true;
-            foreach (var def in Definitions)
-            {
-                try
-                {
-                    var problem = RegistrationRules.LoadProblem(def.Behaviour, typeof(PowerAbility));
-                    if (problem == null) continue;
-                    ok = false;
-                    Plugin.Log.LogError($"Bopl²: the game cannot load the component of {def.Id} ({def.Behaviour.FullName}): {problem}");
-                }
-                catch (Exception e)
-                {
-                    Plugin.Log.LogWarning($"Bopl²: unexpected error while checking the component of {def.Id}: {e.GetType().Name}: {e.Message}");
-                }
-            }
-            return ok;
+            var components = new List<KeyValuePair<string, Type>>();
+            foreach (var def in Definitions) components.Add(new KeyValuePair<string, Type>(def.Id, def.Behaviour));
+            return RegistrationRules.AllComponentsLoad(components, typeof(PowerAbility),
+                m => Plugin.Log.LogError("Bopl²: " + m), m => Plugin.Log.LogWarning("Bopl²: " + m));
         }
 
         private static void EnsureTemplate(PowerDefinition def, Sprite nativeTemplate)

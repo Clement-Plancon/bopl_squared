@@ -64,6 +64,7 @@ static class Program
         public string Type;
         public List<string> GameInterfaces = new();   // TypeInfo.FullName
         public List<string> OtherInterfaces = new();
+        public bool HasSubtype;                         // derived from in its own module: see Scan
         public List<(MemberInfo member, string explicitInterface)> Methods = new();
     }
     static readonly List<ImplRecord> Impls = new();
@@ -149,6 +150,12 @@ static class Program
                 AddMethod(owner, m);
             }
         }
+        // Types another type of this module derives from. Roslyn marks a base class's ordinary public method
+        // "virtual final newslot" when a derived class of the same compilation uses it to implement an interface the
+        // base does not declare, so such a base's implicit implementations cannot be attributed by declaration.
+        var hasSubtype = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var t in mod.GetTypes())
+            if (t.BaseType != null && Elem(t.BaseType) is TypeDefinition bd && bd.Module == mod) hasSubtype.Add(bd.FullName);
         foreach (var td in mod.GetTypes())
         {
             // Field types / locals mark value-type-ness; base types mark inheritance.
@@ -168,7 +175,7 @@ static class Program
                 var it = Touch(i.InterfaceType);
                 if (it != null) it.Interface = true;
             }
-            RecordImplementations(td);
+            RecordImplementations(td, hasSubtype.Contains(td.FullName));
             foreach (var f in td.Fields) Touch(f.FieldType);
             foreach (var m in td.Methods)
             {
@@ -214,9 +221,9 @@ static class Program
     /// public virtual final newslot instance methods. Methods whose signature uses the plugin's own types cannot
     /// belong to a game interface and are skipped.
     /// </summary>
-    static void RecordImplementations(TypeDefinition td)
+    static void RecordImplementations(TypeDefinition td, bool hasSubtype)
     {
-        var rec = new ImplRecord { Type = td.FullName };
+        var rec = new ImplRecord { Type = td.FullName, HasSubtype = hasSubtype };
         foreach (var i in td.Interfaces)
         {
             var e = Elem(i.InterfaceType);
@@ -249,8 +256,9 @@ static class Program
 
     /// <summary>
     /// Adds implemented members to their game interface: explicit implementations always; an implicit one only when
-    /// the type declares a single interface in all, so that it cannot implement anything else. A member already known
-    /// from references is left as it is. Any other implicit implementation is reported on stderr, never guessed.
+    /// the type declares a single interface in all and no type of its module derives from it, so that it cannot
+    /// implement anything else. A member already known from references is left as it is. Any other implicit
+    /// implementation is reported on stderr, never guessed.
     /// </summary>
     static void AttributeInterfaceImplementations()
     {
@@ -267,11 +275,12 @@ static class Program
                 }
                 var owners = rec.GameInterfaces.Where(g => Types[g].Members.ContainsKey(mi.Key)).ToList();
                 if (owners.Count > 0) continue; // already known from references
-                if (rec.GameInterfaces.Count == 1 && rec.OtherInterfaces.Count == 0)
+                if (rec.GameInterfaces.Count == 1 && rec.OtherInterfaces.Count == 0 && !rec.HasSubtype)
                 {
                     if (Types[rec.GameInterfaces[0]].Members.TryAdd(mi.Key, Clone(mi, rec.GameInterfaces[0]))) added++;
                 }
-                else unclear.Add($"{rec.Type}.{mi.Name}: one of {string.Join(", ", rec.GameInterfaces.Concat(rec.OtherInterfaces))}");
+                else unclear.Add($"{rec.Type}.{mi.Name}: one of {string.Join(", ", rec.GameInterfaces.Concat(rec.OtherInterfaces))}" +
+                                 (rec.HasSubtype ? " or an interface of a derived type" : ""));
             }
         }
         Console.WriteLine($"interface members added from implementations: {added}");

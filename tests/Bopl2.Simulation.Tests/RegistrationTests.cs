@@ -234,13 +234,50 @@ namespace Bopl2.Simulation.Tests
             Assert.Equal(new[] { "AbstractRoot.Extra (abstract)" }, RegistrationRules.UnimplementedMembers(typeof(MiddleWithoutOverride)));
         }
 
+        private static List<KeyValuePair<string, Type>> Components(params (string id, Type type)[] items) =>
+            items.Select(i => new KeyValuePair<string, Type>(i.id, i.type)).ToList();
+
         [Fact]
-        public void Plugin_ChecksThePowerComponentsAtLoad_AndStaysDisabledIfOneCannotLoad()
+        public void ComponentCheck_FailsAndNamesTheMissingMember_WhenTheRuntimeRefusesAComponent()
         {
+            // Mono raises the TypeLoadException only when the class is first initialised (verified by hand under
+            // Mono 6.8, see CHANGELOG); here the runtime's refusal is simulated for one component out of three.
+            var gapBase = EmitBaseMissingOneMember(out _);
+            var errors = new List<string>();
+            var warnings = new List<string>();
+            bool ok = RegistrationRules.AllComponentsLoad(
+                Components(("Contour", typeof(CompleteLeaf)), ("Fatum", typeof(string)), ("Soleil", typeof(int))), gapBase,
+                errors.Add, warnings.Add,
+                t => { if (t == typeof(string)) throw new TypeLoadException("VTable setup of type Bopl2.Powers.FatumAbility failed"); });
+            Assert.False(ok);
+            Assert.Empty(warnings);
+            var e = Assert.Single(errors);
+            Assert.Contains("component of Fatum", e);
+            Assert.Contains("VTable setup", e);
+            Assert.Contains("not implemented: IHolder.GetPlayerMaterial", e);
+        }
+
+        [Fact]
+        public void ComponentCheck_PassesWithTheRuntimesOwnLoading_AndOnlyWarnsOnAnUnexpectedError()
+        {
+            var errors = new List<string>();
+            var warnings = new List<string>();
+            Assert.True(RegistrationRules.AllComponentsLoad(Components(("Contour", typeof(CompleteLeaf))), typeof(Complete), errors.Add, warnings.Add));
+            Assert.Empty(errors);
+            Assert.True(RegistrationRules.AllComponentsLoad(Components(("Contour", typeof(CompleteLeaf))), typeof(Complete), errors.Add, warnings.Add,
+                _ => throw new InvalidOperationException("boom")));
+            Assert.Empty(errors);
+            Assert.Single(warnings);
+        }
+
+        [Fact]
+        public void Plugin_StaysDisabledIfAComponentCannotLoad()
+        {
+            // Static check: Plugin.Awake needs Unity and BepInEx.
             var plugin = Code("src/Bopl2/Core/Plugin.cs");
             Assert.Contains("PowerRegistry.CheckPowerTypes()", plugin);
             Assert.Matches(@"else if \(!typesLoad\)\s*\{\s*Healthy = false;", plugin);
-            Assert.Contains("RegistrationRules.LoadProblem(def.Behaviour, typeof(PowerAbility))", Code("src/Bopl2/Registry/PowerRegistry.cs"));
+            Assert.Contains("RegistrationRules.AllComponentsLoad(components, typeof(PowerAbility)", Code("src/Bopl2/Registry/PowerRegistry.cs"));
         }
     }
 }

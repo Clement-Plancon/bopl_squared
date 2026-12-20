@@ -75,17 +75,45 @@ namespace Bopl2.Registry
         // ---- Can the runtime load a power component? -------------------------------------------------------------
 
         /// <summary>
+        /// Checks that the runtime can load every component; false if one cannot. Each failure is reported through
+        /// <paramref name="error"/> with the component's id and <see cref="LoadProblem"/>; an unexpected exception is
+        /// only a warning and does not fail the check. <paramref name="load"/> replaces the runtime's loading in tests.
+        /// </summary>
+        public static bool AllComponentsLoad(IReadOnlyList<KeyValuePair<string, Type>> components, Type inspect,
+                                             Action<string> error, Action<string> warning, Action<Type> load = null)
+        {
+            bool ok = true;
+            foreach (var c in components)
+            {
+                try
+                {
+                    var problem = LoadProblem(c.Value, inspect, load);
+                    if (problem == null) continue;
+                    ok = false;
+                    error($"the game cannot load the component of {c.Key} ({c.Value.FullName}): {problem}");
+                }
+                catch (Exception e)
+                {
+                    warning($"unexpected error while checking the component of {c.Key}: {e.GetType().Name}: {e.Message}");
+                }
+            }
+            return ok;
+        }
+
+        /// <summary>
         /// Null if the runtime can load <paramref name="type"/>, else why not. Unity reports a component type it
         /// cannot load only through AddComponent ("script could not be instantiated"), and Mono's own message
         /// ("VTable setup of type … failed") does not name the cause, so the members that
         /// <paramref name="inspect"/> (the shared base class, which the runtime does load) leaves unimplemented are
-        /// listed as well.
+        /// listed as well. Mono loads a class lazily, so this is where the failure surfaces in Unity; CoreCLR fails
+        /// earlier, when the type is first named.
         /// </summary>
-        public static string LoadProblem(Type type, Type inspect)
+        public static string LoadProblem(Type type, Type inspect, Action<Type> load = null)
         {
             try
             {
-                RuntimeHelpers.RunClassConstructor(type.TypeHandle);
+                if (load != null) load(type);
+                else RuntimeHelpers.RunClassConstructor(type.TypeHandle);
                 return null;
             }
             catch (TypeLoadException e)
